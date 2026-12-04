@@ -14,6 +14,11 @@ function listeningPanel(main){
   function foreground(){
     clearTimeout(backgroundTimer);
     if(!active)return;
+    // A queued focus event can arrive after the main window has already minimized.
+    if(main.isMinimized() || !main.isVisible()){
+      minimized();
+      return;
+    }
     panel?.hide();
     sendState();
   }

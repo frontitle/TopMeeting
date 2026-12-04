@@ -116,6 +116,9 @@ async function checkWorkspace(win,speech,dataDirectory,installedModels) {
     await new Promise(resolve=>setTimeout(resolve,100));
   }
   assert.ok(win.isMinimized() && panel.isVisible(),'Minimizing must reveal the listening panel');
+  // Some window managers deliver the preceding show/focus notification late.
+  win.emit('focus');
+  assert.ok(panel.isVisible(),'A stale focus event hid the active listening controls');
   async function pressPause(expected){
     await panel.webContents.executeJavaScript("document.querySelector('#pause').click()");
     for(let i=0;i<30;i++){
