@@ -10,7 +10,7 @@ ROOT_FILES = {'LICENSE','NOTICE','Package.swift','CONTRIBUTING.md','README.md','
 ROOT_DIRS = {'.github','.githooks','apps','Sources','Tests','docs','localization','packages','schemas','scripts','voice_engine'}
 PRIVATE_DIRS = {'.build', 'dist', 'reports', 'tests_audio', 'node_modules', 'coverage',
                 '.voice-runtime', '.feishu-runtime', '.voice-venv', '__pycache__'}
-PRIVATE_NAMES = {'credentials.bin','document-accounts.bin','meetings.json','meetings.previous.json',
+PRIVATE_NAMES = {'credentials.bin','document-accounts.bin','meetings.json','meetings.previous.json','people-directory.json','participants.json',
                  'voice-profiles.json','people.json','recognition-terms.json','.meeting-write.lock'}
 PRIVATE_SUFFIXES = {'.caf','.wav','.m4a','.mp3','.webm','.flac','.mp4','.mov','.onnx',
                     '.pem','.pfx','.p12','.key','.sqlite','.db','.log','.zip','.exe','.dmg','.tmp'}
@@ -20,7 +20,7 @@ SIGNATURES = {
     'private endpoint': rb'(?<![\w.])(?:192\.168\.\d{1,3}\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})(?![\w.])',
     'personal home directory': rb'(?:/Users/|[A-Z]:[\\]+Users[\\]+)[A-Za-z0-9_.-]+[/\\]',
 }
-ASSETS = {'apps/windows/src/logo.png'}
+ASSETS = {'apps/windows/src/logo.png', 'apps/windows/src/listening-orb.png'}
 LEGACY_ASSETS = {'apps/windows/build/icon.png'}
 
 def git(*args):

@@ -67,7 +67,7 @@ extension MeetingStore {
                 try persist()
             }
             try stillActive()
-            guard final || meeting.lines.contains(where:{ $0.live != true }) else {
+            guard final || meeting.hasShareableTranscript else {
                 feishuStatus = "会议文档已创建"; return
             }
             let content = FeishuCLI.content(meeting,final:final)

@@ -6,6 +6,16 @@ struct RecordingClip {
     let offset: TimeInterval
     let duration: TimeInterval
 
+    static func totalDuration(of paths:[String]) -> TimeInterval? {
+        var total: TimeInterval = 0
+        for path in paths {
+            guard let file = try? AVAudioFile(forReading:URL(fileURLWithPath:path)),
+                  file.processingFormat.sampleRate > 0, file.length >= 0 else { return nil }
+            total += Double(file.length) / file.processingFormat.sampleRate
+        }
+        return total
+    }
+
     static func locate(paths: [String], from start: TimeInterval, until end: TimeInterval?) throws -> Self {
         var offset = max(0, start)
         for path in paths {

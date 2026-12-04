@@ -12,9 +12,9 @@ struct FeishuSettings: View {
             if UserDefaults.standard.string(forKey:"feishuBoundAppID") == nil {
                 Link(L10n.tr("在飞书开放平台创建应用"),destination:URL(string:"https://open.feishu.cn/app")!)
             }
-            TextField("飞书应用 App ID",text:$appID)
-            SecureField("飞书应用 App Secret",text:$secret)
-            Button("绑定专用应用") {
+            TextField(L10n.tr("飞书应用 App ID"),text:$appID)
+            SecureField(L10n.tr("飞书应用 App Secret"),text:$secret)
+            Button(L10n.tr("绑定专用应用")) {
                 let id = appID.trimmingCharacters(in:.whitespacesAndNewlines), value = secret
                 secret = ""; store.feishuChecking = true
                 Task { @MainActor in
@@ -33,7 +33,7 @@ struct FeishuSettings: View {
                     Button(L10n.tr("解除绑定")) { confirmDisconnect = true }
                         .disabled(store.feishuChecking || store.recording || !store.feishuBusy.isEmpty)
                 }
-                .alert("解除此设备的飞书绑定？",isPresented:$confirmDisconnect) {
+                .alert(L10n.tr("解除此设备的飞书绑定？"),isPresented:$confirmDisconnect) {
                     Button(L10n.tr("取消"),role:.cancel) {}
                     Button(L10n.tr("解除绑定"),role:.destructive) {
                         store.feishuChecking = true
@@ -81,7 +81,7 @@ struct FeishuMeetingPanel: View {
                 Spacer()
                 if let text = meeting.feishu?.url, let url = FeishuCLI.safeDocumentURL(text) { Link(L10n.tr("打开文档"),destination:url).font(.caption) }
                 if store.feishuBusy.contains(meeting.id) { ProgressView().controlSize(.mini) }
-                else { Button(L10n.tr("同步本场")) { store.syncFeishu() }.controlSize(.small).disabled(!store.feishuReady || meeting.feishu?.pending != nil || meeting.lines.isEmpty || store.ending) }
+                else { Button(L10n.tr("同步本场")) { store.syncFeishu() }.controlSize(.small).disabled(!store.feishuReady || meeting.feishu?.pending != nil || !meeting.hasShareableTranscript || store.ending) }
             }
             Text(L10n.tr(store.feishuStatus)).font(.caption2).foregroundStyle(.secondary).lineLimit(3)
             if let operation = meeting.feishu?.pending, !store.feishuBusy.contains(meeting.id) {
@@ -92,8 +92,8 @@ struct FeishuMeetingPanel: View {
                 } else { Button(L10n.tr("已在飞书完成，继续后续步骤")) { store.acceptFeishuPending() }.font(.caption) }
                 Button(L10n.tr("核对后允许重试…")) { confirmRetry = true }.font(.caption)
             }
-        }.padding(12).background(Color.blue.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
-        .alert("确认上次操作未完成？",isPresented:$confirmRetry) {
+        }.padding(.vertical,12).overlay(alignment:.top) { Divider() }
+        .alert(L10n.tr("确认上次操作未完成？"),isPresented:$confirmRetry) {
             Button(L10n.tr("取消"),role:.cancel) {}
             Button(L10n.tr("我已核对，允许重试")) { store.allowFeishuRetry() }
         } message: { Text(L10n.tr("请先检查飞书云端。若已创建文档，请关联该文档；若内容、画板或录音已写入，请选择已完成，避免重复写入。")) }

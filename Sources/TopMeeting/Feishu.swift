@@ -136,11 +136,13 @@ struct FeishuCLI {
         text.replacingOccurrences(of:"&",with:"&amp;").replacingOccurrences(of:"<",with:"&lt;").replacingOccurrences(of:">",with:"&gt;").replacingOccurrences(of:"\"",with:"&quot;").replacingOccurrences(of:"'",with:"&apos;")
     }
     static func content(_ meeting: Meeting,final: Bool) -> String {
-        let transcript = meeting.attributedLines.filter { $0.source.live != true }.map { "<p>[\(clock($0.time))] \(escape($0.speaker))\($0.overlap ? "（重叠发言，可能不完整）" : "")：\(escape($0.text))</p>" }.joined()
+        let transcript = meeting.sharedTranscript(meeting.attributedLines.filter { $0.source.live != true }) { time,name,overlap,text in
+            "<p>[\(clock(time))] \(escape(name))\(overlap ? "（重叠发言，可能不完整）" : "")：\(escape(text))</p>"
+        } pair: { "<p>" + escape($0) + "</p>" }
         let notes = NoteSection.parse(meeting.notes).map { section in
             "<h2>\(escape(section.title))</h2>" + section.body.components(separatedBy:"\n").filter { !$0.isEmpty }.map { "<p>\(escape($0))</p>" }.joined()
         }.joined()
-        return "<h1>\(final ? "会后完整记录" : "会中记录")</h1>" + (notes.isEmpty ? "<p>结构化总结尚未生成，先保存实录。</p>" : notes) + "<h2>会议实录</h2>" + transcript
+        return "<h1>\(final ? "会后完整记录" : "会中记录")</h1>" + (notes.isEmpty ? "<p>结构化总结尚未生成，先保存实录。</p>" : notes) + "<h2>会议实录</h2>" + transcript.joined()
     }
     static func board(_ meeting: Meeting) -> String {
         let sections = NoteSection.parse(meeting.notes)

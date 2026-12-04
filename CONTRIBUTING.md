@@ -21,3 +21,9 @@ For a change, explain the user-visible behavior, affected platforms, validation 
 Never commit tokens, meeting content, voiceprints, diagnostic dumps or home-directory paths. Do not use live providers in CI or spend a contributor's API quota during tests. Do not publish cloud documents from tests. A connector must handle uncertain writes without blindly retrying non-idempotent operations.
 
 Keep third-party notices. Do not copy code from a repository without verifying the applicable license. Contributions are submitted under Apache-2.0; do not change project licensing in an unrelated patch.
+
+On macOS 26+ with a local speech asset, validate the packaged two-track review against a recording and inspect the resulting private archive. Use a fresh output folder. Set `TOPMEETING_TEST_LOCALE` to override `zh-CN`.
+
+```sh
+./scripts/check.sh --review-recording dist/TopMeeting.app /path/to/meeting.wav .build/review-sample
+```

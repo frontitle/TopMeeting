@@ -25,6 +25,7 @@ final class AudioSink: @unchecked Sendable {
     func closeRecording() -> TimeInterval {
         lock.lock(); defer { lock.unlock() }
         let url = file?.url
+        file?.close()
         file = nil; pending = []; pendingDuration = 0
         // Core Audio can buffer a write that only partially reaches a full disk.
         if let url, let saved = try? AVAudioFile(forReading:url), saved.processingFormat.sampleRate > 0 {
@@ -79,7 +80,7 @@ enum UtteranceBoundary {
         age >= 45 || (hasText && age >= 6 && silence >= 2.2 && stable >= 2)
     }
 }
-@MainActor final class SpeechCapture {
+@MainActor class SpeechCapture {
     private let engine = AVAudioEngine()
     private var continuous: (any ContinuousTranscription)?
     private let sink = AudioSink()
@@ -123,7 +124,7 @@ enum UtteranceBoundary {
         if input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(false) }
         let format = input.outputFormat(forBus:0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw failure("当前没有可用麦克风，请连接设备后重试。") }
-        sink.configure(file:try AVAudioFile(forWriting:url,settings:format.settings),gain:gain)
+        sink.configure(file:try RecordingStorage.makeCaptureFile(at:url,inputFormat:format),gain:gain)
         sessionStart = Date(); pausedAt = nil; running = true; diskFailed = false
         if #available(macOS 26, *), SpeechTranscriber.isAvailable {
             guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:localeIdentifier)) else { running = false; sink.configure(file:nil,gain:1); throw failure("本机会议转写不支持所选语言。") }

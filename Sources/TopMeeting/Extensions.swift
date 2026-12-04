@@ -9,7 +9,7 @@ enum SummaryProviderKind: String, Codable, CaseIterable, Identifiable {
     var modelKey: String { self == .openClaw ? "agent" : "compatibleModel" }
     var credentialAccount: String { self == .openClaw ? "token" : "compatible-token" }
 }
-struct SummaryConnection {
+struct SummaryConnection: Equatable {
     let kind: SummaryProviderKind
     let base: String
     let token: String
@@ -19,11 +19,11 @@ struct SummaryConnection {
     }
 }
 @MainActor protocol SummaryProvider {
-    func stream(connection: SummaryConnection,meeting: Meeting,mode: MeetingRequest,delta: @escaping @MainActor (String) -> Void) async throws
+    func stream(connection: SummaryConnection,meeting: Meeting,final: Bool,delta: @escaping @MainActor (String) -> Void) async throws
 }
 struct ChatCompletionsProvider: SummaryProvider {
-    func stream(connection: SummaryConnection,meeting: Meeting,mode: MeetingRequest,delta: @escaping @MainActor (String) -> Void) async throws {
-        try await Gateway.stream(base:connection.base,token:connection.token,agent:connection.model,meeting:meeting,mode:mode,provider:connection.kind,delta:delta)
+    func stream(connection: SummaryConnection,meeting: Meeting,final: Bool,delta: @escaping @MainActor (String) -> Void) async throws {
+        try await Gateway.stream(base:connection.base,token:connection.token,agent:connection.model,meeting:meeting,final:final,provider:connection.kind,delta:delta)
     }
 }
 /// Document delivery is independent of recognition and the model provider.

@@ -1,7 +1,7 @@
 {
   "name": "topmeeting-windows",
   "productName": "TopMeeting",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "description": "TopMeeting Windows preview \u2014 local meetings and configurable AI summaries",
   "author": "TopMeeting contributors",
   "license": "Apache-2.0",
@@ -25,6 +25,7 @@
     },
     "files": [
       "src/**/*",
+      "!src/listening-orb.png",
       "package.json"
     ],
     "extraResources": [
@@ -42,7 +43,8 @@
       },
       {
         "from": "runtime",
-        "to": "speech"
+        "to": "speech",
+        "filter": ["**/*", "!**/__pycache__/**"]
       },
       {
         "from": "../../packages/documents/document-services.cjs",
@@ -66,11 +68,12 @@
     },
     "publish": {
       "provider": "generic",
-      "url": "https://github.com/frontitle/TopMeeting/releases/download/windows-v0.15.1-preview.1/"
+      "url": "https://github.com/frontitle/TopMeeting/releases/download/windows-v0.16.0-preview.1/"
     }
   },
   "dependencies": {
     "electron-updater": "6.8.11",
+    "marked": "18.2.1",
     "semver": "7.8.6"
   }
 }

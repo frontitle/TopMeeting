@@ -27,6 +27,8 @@ coverage/
 meetings.json
 voice-profiles.json
 people.json
+people-directory.json
+participants.json
 recognition-terms.json
 
 apps/windows/release/

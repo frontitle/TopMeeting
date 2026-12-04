@@ -1,13 +1,174 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>TopMeeting</title><link rel="stylesheet" href="style.css"></head><body>
-<aside><div class="brand"><img src="logo.png" alt=""> TopMeeting</div><button id="create" class="primary">＋ 新建会议</button><input id="search" placeholder="搜索会议、纪要或说话人"><label class="check"><input id="trash" type="checkbox">最近删除</label><nav id="meetings"></nav><button id="settings">⚙ 设置与扩展</button></aside>
-<main><header><div><small>会议记录</small><input id="title" aria-label="会议主题" placeholder="选择或新建会议"><p id="meta" class="muted"></p><button id="people">说话人</button></div><div class="actions"><span id="time">00:00</span><button id="record" class="primary">开始录音</button><button id="pause" hidden>暂停</button></div></header>
-<div id="notice" role="status"></div><div id="doclinks"></div>
-<section id="prepare" class="inline-guide" hidden aria-live="polite">
-  <div><strong id="prepareTitle">准备本地转写</strong><p id="prepareInfo">首次需下载约 220 MB 模型，用于离线字幕和说话人识别。</p></div>
-  <div class="guide-actions"><button id="prepareAction" class="primary">下载模型</button><button id="onlyAudio">先只录音</button><button id="hidePrepare" aria-label="收起模型提示">收起</button></div>
-</section>
-<section id="welcome" hidden><img src="logo.png" width="54" height="54" alt=""><h1>开始第一场会议</h1><p>新建会议，再开始录音。</p></section><div class="workspace"><section><div class="section-head"><h2>会议实录</h2></div><div class="recordings"><select id="recordings" aria-label="选择录音"></select><button id="play">播放原音</button><audio id="audio" controls hidden></audio></div><datalist id="knownSpeakers"></datalist><div id="lines"></div><p id="emptyLines" class="empty-copy">开始录音后，完整发言会出现在这里。</p><button id="add">＋ 添加发言</button><label class="context">补充语境<textarea id="context" placeholder="专业术语、姓名，以及理解这场会议需要知道的背景…"></textarea></label></section><section class="notes"><div class="section-head"><h2>结构化纪要</h2><button id="summarize">生成总结</button></div><div id="notes"></div><div id="docHint" class="inline-guide" hidden><div><strong>会议文档</strong><p>连接账号，下次开会时自动建档。</p></div><div class="guide-actions"><button id="connectDocs">连接文档</button><button id="hideDocHint" aria-label="不再提示会议文档">忽略</button></div></div><div class="bottom"><button id="export">导出 Markdown</button><button id="delete">删除会议</button></div></section></div></main>
-<dialog id="dialog"><form id="config"><div class="section-head"><h2>设置与扩展</h2><button type="button" id="close">关闭</button></div><p class="muted">凭据保存在本机。令牌留空时沿用已有配置。</p><label>总结服务<select name="kind"><option value="openclaw">远程 OpenClaw</option><option value="compatible">OpenAI-compatible API</option></select></label><label>服务地址<input name="base" placeholder="https://example.com/v1" required></label><label>模型 / Agent<input name="model" placeholder="openclaw/main" required></label><label>令牌<input name="token" type="password" autocomplete="off"></label><label>纪要语言<select name="language"><option value="zh">简体中文</option><option value="en">English</option></select></label><button class="primary" type="submit">保存模型配置</button><p id="configError" role="alert"></p><h3>本地语音与声纹</h3><p class="muted">首次下载约 220 MB 模型。之后无需联网即可显示字幕、区分说话人。</p><button type="button" id="models">下载或检查语音模型</button><p id="modelStatus"></p><h3>会议文档</h3><button type="button" id="accounts">管理绑定账号</button><h3>软件更新</h3><p id="updateInfo" role="status"></p><button type="button" id="updateAction">检查更新</button></form></dialog>
-<dialog id="peopleDialog"><div class="section-head"><h2>本场说话人</h2><button id="closePeople">关闭</button></div><p class="muted">修改姓名或选择已有人名，将应用到本场声纹和相关发言。</p><div id="peopleList"></div><p id="personMessage"></p></dialog>
-<dialog id="accountDialog"><div class="section-head"><h2>会议文档账号</h2><button id="closeAccounts">关闭</button></div><label>文档平台<select id="service"></select></label><p id="accountStatus"></p><div id="accountFields"></div><label class="check"><input type="checkbox" id="autoDoc"> 开始录音时只在此平台建档</label><div class="accountActions"><button id="bindAccount" class="primary">绑定账号</button><button id="saveAuto">保存选择</button><button id="unlink">解除绑定</button></div><p id="accountMessage" role="status"></p></dialog>
-<script src="renderer.js"></script><script src="capture.js"></script><script src="accounts.js"></script><script src="updates.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; img-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>TopMeeting</title>
+  <link rel="stylesheet" href="icons.css"><link rel="stylesheet" href="style.css">
+</head>
+<body data-pane="transcript">
+  <aside id="library" aria-label="会议资料库">
+    <button id="create" class="record-card" type="button" aria-label="开始录音" title="开始一场新录音 (Ctrl+N)" aria-keyshortcuts="Control+n Meta+n" disabled>
+      <span class="record-brand"><img class="brand-icon" src="logo.png" alt=""><strong>TopMeeting</strong></span>
+      <span class="record-card-action"><i class="icon wave" aria-hidden="true"></i><span id="cardActionLabel">开始录音</span></span>
+    </button>
+    <header class="library-head"><h2 id="libraryTitle">最近会议</h2><div>
+      <button id="libraryToggle" class="icon-button" aria-label="搜索与管理会议" title="搜索与管理会议 (Ctrl+F)" aria-controls="archiveTools" aria-keyshortcuts="Control+f Meta+f" aria-expanded="false"><i class="icon search"></i></button>
+      <button id="drawerClose" class="icon-button" aria-label="返回最近会议" title="返回最近会议 (Esc)" hidden>×</button></div></header>
+    <section id="archivePane" class="drawer-pane">
+      <div id="archiveTools" hidden><label class="searchbox"><i class="icon search"></i><input id="search" type="search" aria-label="搜索会议、纪要或说话人" placeholder="搜索会议、内容或姓名"></label>
+      <div class="drawer-filters"><select id="meetingPeriod" aria-label="按会议时间筛选"><option value="all">全部时间</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select><select id="projectFilter" aria-label="按项目筛选"><option value="all">所有项目</option></select><label class="trash-filter"><input id="trash" type="checkbox"><span>最近删除</span></label></div><div id="manualTools"></div></div>
+      <nav id="meetings" aria-labelledby="libraryTitle"></nav>
+    </section>
+    <section id="participantsPane" class="drawer-pane" hidden>
+      <div id="directoryFilters">
+        <label class="searchbox"><i class="icon search"></i><input id="participantSearch" type="search" aria-label="搜索参会人或相关会议" placeholder="搜索姓名或相关会议"></label>
+        <div class="drawer-filters"><label class="trash-filter"><input id="onlyFavorites" type="checkbox"><span>仅看收藏</span></label><button id="newParticipant" class="text-action"><i class="icon person-plus"></i> 新建参会人</button></div>
+      </div>
+      <p id="directoryMessage" role="status" hidden></p>
+      <div id="directoryList" class="directory-list"></div><section id="personDetail" hidden></section>
+    </section>
+    <footer class="library-foot">
+      <button id="participantsToggle" title="常用参会人" aria-controls="participantsPane" aria-expanded="false"><i class="icon person"></i>常用参会人</button>
+      <button id="settings" class="icon-button" aria-label="设置与扩展" title="设置与扩展"><i class="icon gear"></i></button>
+    </footer>
+  </aside>
+  <main>
+    <header class="meeting-head" hidden>
+      <div class="meeting-title">
+        <input id="title" aria-label="会议主题" placeholder="输入会议名称" autocomplete="off">
+        <div class="meeting-byline"><time id="meetingDate"></time><span id="savedDuration" hidden></span><button id="people" aria-haspopup="dialog">说话人</button></div>
+      </div>
+      <div class="meeting-actions">
+      <button id="resumeMeeting" title="继续录制本场会议" hidden><i class="icon play" aria-hidden="true"></i>继续会议</button>
+      <details id="meetingMenu" class="action-menu">
+        <summary aria-label="会议操作" title="会议操作"><span aria-hidden="true">•••</span></summary>
+        <div class="menu-content"><small id="meta"></small><button id="add">添加发言</button><button id="reviewOverlap">复核重叠发言</button><button id="export">导出 Markdown</button><button id="moveToTrash" class="destructive">删除会议</button><button id="erase" class="destructive" hidden>彻底删除</button></div>
+      </details>
+      </div>
+    </header>
+    <div id="notice" role="status"></div><div id="doclinks"></div>
+    <div id="docHint" class="guide" hidden><div><strong>会议文档</strong><p>连接账号，下次开会时自动建档。</p></div><div class="guide-actions"><button id="connectDocs">连接文档</button><button id="hideDocHint" class="text-action" aria-label="不再提示会议文档">忽略</button></div></div>
+    <section id="prepare" class="guide" hidden aria-live="polite">
+      <div class="guide-copy"><strong id="prepareTitle">准备本地转写</strong><p id="prepareInfo">首次需下载约 220 MB 模型，用于离线字幕和说话人识别。</p></div>
+      <div class="guide-actions"><button id="prepareAction" class="primary">下载模型</button><button id="onlyAudio">先只录音</button><button id="hidePrepare" class="icon-button" aria-label="收起模型提示" title="收起">×</button></div>
+    </section>
+    <section id="welcome" hidden><img src="logo.png" width="56" height="56" alt=""><h1>开始第一场会议</h1><p>开始新录音后，可在这里查看实录、标记说话人。</p><div id="welcomeActions"><button class="text-action" id="manualMeeting">手动记录</button></div></section>
+    <div class="workspace" hidden>
+      <div class="reader-toolbar">
+        <nav class="workspace-switch" aria-label="查看会议内容">
+          <button id="notesTitle" data-pane="notes" aria-pressed="false">智能纪要</button>
+          <button id="transcriptTitle" data-pane="transcript" aria-pressed="true">会议实录</button>
+        </nav>
+        <div class="notes-head"><span id="notesStatus" role="status" aria-live="polite" aria-atomic="true"></span><button type="button" id="summarize" class="notes-service" aria-label="连接纪要服务"><span class="agent-mark" aria-hidden="true"></span></button></div>
+        <button id="follow" class="quiet-action" hidden>跟随最新</button>
+      </div>
+      <section class="transcript" aria-labelledby="transcriptTitle">
+        <div class="recordings" hidden><button id="play" class="play-origin">播放原音</button><select id="recordings" aria-label="选择录音"></select><span id="playbackLabel" class="stamp" aria-live="polite" hidden></span><audio id="audio" controls hidden></audio></div>
+        <div id="reviewStatus" role="status" hidden></div>
+        <div class="transcript-scroll">
+          <datalist id="knownSpeakers"></datalist><div id="lines"></div>
+          <div id="emptyLines" class="empty-state"><span class="empty-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><p>等待第一段发言</p><small>开始录音后，完整发言会出现在这里。</small></div>
+        </div>
+        <div class="catch-up"><button id="latest" hidden></button></div>
+      </section>
+      <section class="notes" aria-labelledby="notesTitle">
+        <p id="notesError" hidden></p><article id="notes" aria-labelledby="notesTitle"></article>
+      </section>
+    </div>
+    <section id="captureControls" aria-label="实时听写" hidden>
+      <i class="icon wave" aria-hidden="true"></i>
+      <div class="inline-listening-copy"><div class="capture-meta"><span id="recordState" role="status"></span><span id="inlineSpeaker"></span><span id="time" aria-label="会议时长">00:00</span></div>
+        <div id="inlineCaption" role="group" aria-label="实时字幕"><span aria-hidden="true"></span></div>
+      </div>
+      <div id="liveButtons"><button id="pause" hidden>暂停</button><button id="record">结束录音</button></div>
+    </section>
+  </main>
+
+  <dialog id="dialog" class="settings-dialog" aria-labelledby="settingsTitle">
+    <div class="dialog-head"><h2 id="settingsTitle">设置与扩展</h2><button type="button" id="close" class="icon-button" aria-label="关闭设置">×</button></div>
+    <div class="settings-body">
+      <div class="settings-tabs" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+        <button id="modelTab" role="tab" aria-selected="true" aria-controls="modelPane">纪要服务</button>
+        <button id="speechTab" role="tab" aria-selected="false" aria-controls="speechPane" tabindex="-1">本地语音</button>
+        <button id="docsTab" role="tab" aria-selected="false" aria-controls="docsPane" tabindex="-1">会议文档</button>
+        <button id="updatesTab" role="tab" aria-selected="false" aria-controls="updatesPane" tabindex="-1">软件更新</button>
+      </div>
+      <section id="modelPane" class="settings-pane" role="tabpanel" aria-labelledby="modelTab">
+        <h3>纪要服务</h3><p class="subtle">使用自己的模型生成会议纪要。</p>
+        <form id="config">
+          <label>服务类型<select name="kind"><option value="openclaw">远程 OpenClaw</option><option value="compatible">OpenAI-compatible API</option></select></label>
+          <label>服务地址<input name="base" placeholder="https://example.com/v1" required></label>
+          <div class="form-columns"><label>模型 / Agent<input name="model" placeholder="openclaw/main" required></label><label>纪要语言<select name="language"><option value="zh">简体中文</option><option value="en">English</option></select></label></div>
+          <label>令牌<input name="token" type="password" placeholder="留空以沿用已保存的令牌" autocomplete="off"></label>
+          <button class="primary" type="submit">保存模型配置</button><p id="configError" role="alert"></p>
+        </form>
+      </section>
+      <section id="speechPane" class="settings-pane" role="tabpanel" aria-labelledby="speechTab" hidden>
+        <h3>本地语音与声纹</h3><p class="subtle">首次下载约 220 MB 模型，之后可离线显示字幕和区分说话人。</p>
+        <button type="button" id="models">下载或检查语音模型</button><p id="modelStatus" role="status"></p>
+      </section>
+      <section id="docsPane" class="settings-pane" role="tabpanel" aria-labelledby="docsTab" hidden>
+        <h3>会议文档</h3><p class="subtle">选择本场会议自动建档的平台。</p>
+        <div id="accountForm"><label>文档平台<select id="service"></select></label><p id="accountStatus" class="subtle"></p><div id="accountFields"></div>
+      <label class="check"><input type="checkbox" id="autoDoc"> 开始录音时在此平台建档</label>
+      <div class="accountActions"><button id="bindAccount" class="primary">绑定账号</button><button id="saveAuto">保存选择</button><button id="unlink" class="text-action destructive">解除绑定</button></div><p id="accountMessage" role="status"></p>
+    </div>
+      </section>
+      <section id="updatesPane" class="settings-pane" role="tabpanel" aria-labelledby="updatesTab" hidden>
+        <h3>软件更新</h3><p id="updateInfo" class="subtle" role="status"></p><button type="button" id="updateAction">检查更新</button>
+      </section>
+    </div>
+  </dialog>
+  <div id="archiveMenu" popover="auto" role="group" aria-label="会议操作"><button id="renameMeeting">修改名称…</button><button id="setProject">设置项目…</button><button id="archiveTrash" class="destructive">移入最近删除</button></div>
+  <dialog id="archiveDialog" aria-labelledby="archiveTitle">
+    <header class="dialog-head"><h2 id="archiveTitle">管理会议</h2><button type="button" class="icon-button" aria-label="关闭" data-close="archiveDialog">×</button></header>
+    <form class="dialog-body" id="archiveForm"><label>会议名称<input id="archiveName" maxlength="160" required></label>
+      <label>项目<input id="archiveProject" list="knownProjects" maxlength="60" placeholder="输入或选择项目，留空即未分类" autocomplete="off"></label><datalist id="knownProjects"></datalist><p id="archiveError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" data-close="archiveDialog">取消</button><button class="primary" type="submit" id="archiveSave">保存</button></div></form>
+  </dialog>
+  <dialog id="participantDialog" aria-labelledby="participantFormTitle">
+    <header class="dialog-head"><h2 id="participantFormTitle">新建参会人</h2><button type="button" class="icon-button" aria-label="关闭" data-close="participantDialog">×</button></header>
+    <form class="dialog-body" id="participantForm"><label>姓名<input id="participantName" maxlength="60" required autocomplete="off"></label><p class="subtle" id="duplicateName" hidden>已有同名参会人，两条身份将分别保留。</p><p id="participantError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" data-close="participantDialog">取消</button><button class="primary" type="submit" id="saveParticipant">创建</button></div></form>
+  </dialog>
+  <dialog id="mergeDialog" aria-labelledby="mergeTitle">
+    <header class="dialog-head"><h2 id="mergeTitle">合并参会人</h2><button type="button" class="icon-button" aria-label="关闭" data-close="mergeDialog">×</button></header>
+    <form class="dialog-body" id="mergeForm"><label>保留哪位参会人<select id="mergeTarget" required></select></label><p id="mergeImpact" class="merge-impact" aria-live="polite"></p><p id="mergeError" class="form-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" autofocus data-close="mergeDialog">取消</button><button class="primary" type="submit" id="confirmMerge" disabled>确认合并</button></div></form>
+  </dialog>
+  <dialog id="peopleDialog" aria-labelledby="peopleTitle">
+    <div class="dialog-head"><h2 id="peopleTitle">本场说话人</h2><button id="closePeople" class="icon-button" aria-label="关闭说话人列表">×</button></div>
+    <div class="dialog-body"><p id="peopleHint" class="subtle"></p><div id="peopleList"></div><button id="undoSplit" hidden>撤销上次拆分</button><p id="personMessage" role="alert"></p></div>
+  </dialog>
+  <dialog id="splitDialog" aria-labelledby="splitTitle">
+    <div class="dialog-head"><h2 id="splitTitle">拆分说话人</h2><button id="closeSplit" class="icon-button" aria-label="关闭拆分">×</button></div>
+    <div class="dialog-body">
+      <label>拆到<select id="splitTarget"></select></label>
+      <label id="splitNameField">新说话人姓名<input id="splitName" maxlength="60" autocomplete="off"></label>
+      <label><span id="firstCaption"></span><select id="firstAnchor"></select></label><button id="playFirst">试听原说话人</button>
+      <label><span id="secondCaption"></span><select id="secondAnchor"></select></label><button id="playSecond">试听另一位</button>
+      <p><button id="manualSplit">仅更改另一位参照所在的这句</button> <button id="previewSplit">比较全部单人发言</button></p>
+      <p id="splitStatus" role="status"></p><div id="splitResults"></div>
+      <button id="commitSplit" class="primary" hidden>应用勾选的更改</button>
+    </div>
+  </dialog>
+  <dialog id="overlapPairDialog" aria-labelledby="overlapPairTitle">
+    <div class="dialog-head"><h2 id="overlapPairTitle">标记两人同时发言</h2><button id="pairClose" class="icon-button" aria-label="关闭双人标记">×</button></div>
+    <div class="dialog-body">
+      <label>第一位说话人<input id="pairFirst" list="knownSpeakers" maxlength="60" autocomplete="off"></label>
+      <label>第二位说话人<input id="pairSecond" list="knownSpeakers" maxlength="60" autocomplete="off"></label>
+      <p id="pairError" role="alert"></p>
+      <button id="pairRemove" hidden>移除双人标记</button>
+      <button id="pairConfirm" class="primary">确认同时发言</button>
+    </div>
+  </dialog>
+  <div id="speakerPicker" popover="auto" role="dialog" aria-label="标记说话人">
+    <label class="picker-search"><i class="icon search"></i><input id="speakerQuery" type="search" aria-label="搜索或输入姓名" placeholder="搜索或输入姓名" autocomplete="off"></label>
+    <div id="speakerOptions"></div><footer id="speakerHint"></footer>
+  </div>
+  <form id="correction" popover="manual" aria-label="修改选中的词"><label>改为<input id="correctedWord" maxlength="300" autocomplete="off"></label><button id="confirmWord" title="保存纠正 (Enter)" aria-label="保存纠正">↵</button></form>
+  <script src="../node_modules/marked/lib/marked.umd.js"></script><script src="note-markdown.js"></script>
+  <script src="meeting-title.js"></script><script src="transcript-timeline.js"></script><script src="renderer.js"></script><script src="library.js"></script><script src="speaker-split.js"></script><script src="notes.js"></script><script src="follow.js"></script><script src="live-caption.js"></script><script src="capture.js"></script><script src="accounts.js"></script><script src="updates.js"></script>
+</body></html>

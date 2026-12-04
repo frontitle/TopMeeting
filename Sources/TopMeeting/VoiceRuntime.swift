@@ -50,7 +50,11 @@ final class VoiceRuntime: @unchecked Sendable {
     private var queuedAudio = Data()
     private var currentRate = 0.0
     private var activeSession = ""
-    func session(_ id: String, meetingID: String? = nil, offset: Double = 0) { lock.lock(); activeSession = id; queuedAudio = Data(); lock.unlock(); command(["command":"reset","meetingID":meetingID ?? id,"offset":offset]) }
+    func session(_ id: String, meetingID: String? = nil, offset: Double = 0) {
+        lock.lock(); defer { lock.unlock() }
+        activeSession = id; queuedAudio = Data()
+        enqueueCommand(["command":"reset","meetingID":meetingID ?? id,"offset":offset,"sessionID":id])
+    }
     var onPacket: (@MainActor (VoicePacket) -> Void)?
     var onFailure: (@MainActor (String) -> Void)?
     var isRunning: Bool { process.isRunning }
@@ -87,43 +91,67 @@ final class VoiceRuntime: @unchecked Sendable {
     }
     func command(_ object: [String:Any]) {
         var object = object
-        lock.lock(); let session = activeSession; lock.unlock()
-        if ["audio","reset","flush"].contains(object["command"] as? String ?? "") { object["sessionID"] = session }
-        guard let data = try? JSONSerialization.data(withJSONObject:object) else { return }
-        writer.async { [weak self] in
-            guard let self, self.process.isRunning else { return }
-            do { try self.input.fileHandleForWriting.write(contentsOf:data + Data([10])) }
-            catch { Task { @MainActor [weak self] in self?.onFailure?("声纹分析通道中断，请重新打开应用。") } }
+        lock.lock(); defer { lock.unlock() }
+        if ["audio","reset","flush"].contains(object["command"] as? String ?? "") { object["sessionID"] = activeSession }
+        enqueueCommand(object)
+    }
+    // Schedule while holding lock so audio, session changes and flush keep their capture order.
+    private func enqueueCommand(_ object: [String:Any]) {
+        writer.async { [weak self] in self?.write(object) }
+    }
+    private func write(_ object: [String:Any]) {
+        guard process.isRunning else { return }
+        do {
+            var message = try JSONSerialization.data(withJSONObject:object)
+            message.append(10)
+            try input.fileHandleForWriting.write(contentsOf:message)
+        } catch {
+            Task { @MainActor [weak self] in self?.onFailure?("声纹分析通道中断，请重新打开应用。") }
         }
     }
     func audio(_ data: Data,rate: Double) {
-        lock.lock()
-        queuedAudio.append(data); currentRate = rate
-        guard queuedAudio.count >= Int(rate)*4 else { lock.unlock(); return }
-        let chunk = queuedAudio; queuedAudio = Data()
-        guard pendingBytes < 4_000_000 else {
-            lock.unlock()
+        guard !data.isEmpty, rate.isFinite, rate >= 1, rate < Double(Int.max / MemoryLayout<Float>.stride) else { return }
+        lock.lock(); defer { lock.unlock() }
+        if rate != currentRate {
+            enqueueBufferedAudio()
+            currentRate = rate
+        }
+        // Each model packet is one second; a hardware tap can straddle that boundary.
+        // Keep the unused frames for the next packet, including across a recording pause.
+        let packetBytes = Int(rate) * MemoryLayout<Float>.stride
+        var start = data.startIndex
+        while start < data.endIndex {
+            let count = min(packetBytes - queuedAudio.count, data.endIndex - start)
+            if queuedAudio.isEmpty { queuedAudio.reserveCapacity(packetBytes) }
+            queuedAudio.append(data[start..<start+count])
+            start += count
+            if queuedAudio.count == packetBytes { enqueueBufferedAudio() }
+        }
+    }
+    private func enqueueBufferedAudio(final: Bool = false) {
+        guard !queuedAudio.isEmpty else { return }
+        let chunk = queuedAudio, rate = Int(currentRate), session = activeSession
+        queuedAudio = Data()
+        guard final || pendingBytes + chunk.count <= 4_000_000 else {
             Task { @MainActor [weak self] in self?.onFailure?("声纹分析未跟上录音，部分声音未标记。原音与转写继续保存。") }
             return
         }
-        pendingBytes += chunk.count; let session = activeSession; lock.unlock()
+        pendingBytes += chunk.count
         writer.async { [weak self] in
             guard let self else { return }
             defer { self.lock.lock(); self.pendingBytes -= chunk.count; self.lock.unlock() }
-            guard self.process.isRunning else { return }
-            let object: [String:Any] = ["command":"audio","pcm":chunk.base64EncodedString(),"rate":Int(rate),"sessionID":session]
-            guard let message = try? JSONSerialization.data(withJSONObject:object) else { return }
-            try? self.input.fileHandleForWriting.write(contentsOf:message + Data([10]))
+            self.write(["command":"audio","pcm":chunk.base64EncodedString(),"rate":rate,"sessionID":session])
         }
     }
     func reset() {
-        lock.lock(); queuedAudio = Data(); lock.unlock()
-        command(["command":"reset"])
+        lock.lock(); defer { lock.unlock() }
+        queuedAudio = Data()
+        enqueueCommand(["command":"reset","sessionID":activeSession])
     }
     func flush() {
-        lock.lock(); let remaining = queuedAudio; let rate = currentRate; queuedAudio = Data(); lock.unlock()
-        if !remaining.isEmpty { command(["command":"audio","pcm":remaining.base64EncodedString(),"rate":Int(rate)]) }
-        command(["command":"flush","requestID":"final-flush"])
+        lock.lock(); defer { lock.unlock() }
+        enqueueBufferedAudio(final:true)
+        enqueueCommand(["command":"flush","requestID":"final-flush","sessionID":activeSession])
     }
     deinit {
         errors.fileHandleForReading.readabilityHandler = nil

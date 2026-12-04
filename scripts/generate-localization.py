@@ -23,7 +23,8 @@ enum L10n {
             (#"^当前：(.+)$"#,"Current: $1"),
             (#"^说话人 (\\d+)$"#,"Speaker $1"),
             (#"^本场单人发言约 ([0-9.]+) 秒$"#,"About $1 seconds of solo speech"),
-            (#"^重叠 · (.+)$"#,"Overlapping · $1")
+            (#"^重叠 · (.+)$"#,"Overlapping · $1"),
+            (#"^最近发言：(.+)$"#,"Recent voice: $1")
         ]
         for (pattern,replacement) in patterns {
             if text.range(of:pattern,options:.regularExpression) != nil {

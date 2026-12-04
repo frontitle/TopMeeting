@@ -5,10 +5,12 @@ import Darwin
 final class MeetingArchive {
     let directory: URL
     private var last: Data?
+    private var lastDirectory: Data?
     private var ready = false
     private(set) var recovered = false
     private var file: URL { directory.appendingPathComponent("meetings.json") }
     private var backup: URL { directory.appendingPathComponent("meetings.previous.json") }
+    private var peopleFile: URL { directory.appendingPathComponent("people-directory.json") }
     init(directory: URL) { self.directory = directory }
 
     private func locked<T>(_ operation: () throws -> T) throws -> T {
@@ -41,6 +43,26 @@ final class MeetingArchive {
             }
             try previous.write(to:file,options:.atomic)
             last = previous; ready = true; recovered = true; return decoded
+        }
+    }
+
+    func loadPeopleDirectory() throws -> PeopleDirectory {
+        try locked {
+            guard let data = try read(peopleFile) else { lastDirectory = nil; return PeopleDirectory() }
+            let directory = try JSONDecoder().decode(PeopleDirectory.self,from:data)
+            lastDirectory = data
+            return directory
+        }
+    }
+
+    func savePeopleDirectory(_ directory: PeopleDirectory) throws {
+        try locked {
+            guard ready, try read(file) == last, try read(peopleFile) == lastDirectory else {
+                throw Gateway.error("资料库已变更，请重新打开客户端后再操作。")
+            }
+            let next = try JSONEncoder().encode(directory)
+            try next.write(to:peopleFile,options:.atomic)
+            lastDirectory = next
         }
     }
 

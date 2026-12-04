@@ -1,6 +1,6 @@
 # Security and privacy
 
-Meeting audio, text, speaker profiles and access tokens can be sensitive. Raw recording and speaker inference run locally. Assistant requests and end-of-meeting summaries send meeting text to the configured model provider. Windows live transcription runs locally after the one-time model installation. Enabling Feishu sync sends the selected meeting content and, when enabled, audio attachments to that account.
+Meeting audio, text, speaker profiles and access tokens can be sensitive. Raw recording and speaker inference run locally. Generating live or final notes sends meeting text to the configured model provider. Windows live transcription runs locally after the one-time model installation. Enabling Feishu sync sends the selected meeting content and, when enabled, audio attachments to that account.
 
 Enabling automatic document creation sends the title at recording start to each selected document service. Document links are saved only after a provider receipt.
 

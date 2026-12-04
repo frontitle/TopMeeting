@@ -55,6 +55,42 @@ import AVFoundation
         try await wait { packets.contains { $0.sessionID == "native-alternating" && $0.requestID == "final-flush" } }
         let names = Set(packets.filter { $0.sessionID == "native-alternating" }.flatMap { ($0.events ?? []).flatMap(\.speakers) })
         guard names.contains("测试声纹 a"), names.contains("测试声纹 b") else { throw Gateway.error("Native stream failed held-out speaker matching") }
+        // Exercise the native 48 kHz, 2048-frame tap and the same audio through file replay.
+        // An extra partial second checks that flush delivers the tail exactly once.
+        let tapRate = 48_000
+        let tapSamples = alternating.flatMap { [$0,$0,$0] } + [Float](repeating:0,count:10_137)
+        let tapFile = temporary.appendingPathComponent("tap.caf")
+        let format = AVAudioFormat(standardFormatWithSampleRate:Double(tapRate),channels:1)!
+        do {
+            let file = try AVAudioFile(forWriting:tapFile,settings:format.settings)
+            let buffer = AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(tapSamples.count))!
+            buffer.frameLength = buffer.frameCapacity
+            tapSamples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from:$0.baseAddress!,count:$0.count) }
+            try file.write(from:buffer)
+        }
+        runtime.session("tap",meetingID:"tap-live")
+        for start in stride(from:0,to:tapSamples.count,by:2048) {
+            let end = min(start+2048,tapSamples.count)
+            runtime.audio(tapSamples[start..<end].withUnsafeBytes { Data($0) },rate:Double(tapRate))
+        }
+        runtime.flush()
+        try await wait { packets.contains { $0.sessionID == "tap" && $0.requestID == "final-flush" } }
+        runtime.command(["command":"replay","meetingID":"tap-replay","sessionID":"replay","paths":[tapFile.path],"rebuild":true])
+        try await wait { packets.contains { $0.sessionID == "replay" && $0.type == "replayed" } }
+        let tapPackets = packets.filter { $0.sessionID == "tap" && $0.type == "turns" }
+        let replayPackets = packets.filter { $0.sessionID == "replay" && $0.type == "turns" }
+        let tapEnds = tapPackets.compactMap(\.end), replayEnds = replayPackets.compactMap(\.end)
+        let duration = Double(tapSamples.count) / Double(tapRate)
+        guard tapEnds == replayEnds, tapEnds.dropLast() == [2,4,6], let last = tapEnds.last, abs(last-duration) < 1.0/16000 else {
+            throw Gateway.error("Tap buffering shifted recognition windows or lost the tail")
+        }
+        for (time,name) in [(1.5,"测试声纹 a"),(4.5,"测试声纹 b")] {
+            for final in [tapPackets.last,replayPackets.last] {
+                guard let turn = final?.events?.first(where: { $0.start <= time && time < $0.end }), turn.speakers == [name] else {
+                    throw Gateway.error("Tap and file replay disagree on the held-out speaker")
+                }
+            }
+        }
         let personA = packets.last(where:{$0.requestID == "label-a"})!.mappings![first]!
         runtime.command(["command":"label","meetingID":"native-meeting","source":second,"target":personA,"requestID":"merge-ipc"])
         try await wait { packets.contains { $0.requestID == "merge-ipc" } }
@@ -79,6 +115,6 @@ import AVFoundation
         runtime.flush()
         try await wait { packets.contains { $0.sessionID == "native-overlap" && $0.requestID == "final-flush" } }
         guard packets.filter({$0.sessionID == "native-overlap"}).contains(where:{($0.events ?? []).contains(where:{$0.overlap})}) else { throw Gateway.error("Native overlap event not delivered") }
-        print("PASS: bundled model readiness, automatic discovery IPC, quick naming without pre-enrollment, real-speech streaming, held-out identity delivery, merge/undo IPC, inline new-person isolation, contact creation IPC, overlap event delivery, session isolation, end-of-recording flush")
+        print("PASS: bundled model readiness, automatic discovery IPC, quick naming without pre-enrollment, real-speech streaming, held-out identity delivery, merge/undo IPC, inline new-person isolation, contact creation IPC, overlap event delivery, session isolation, 48 kHz tap and file replay parity, end-of-recording flush")
     }
 }

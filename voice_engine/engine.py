@@ -7,9 +7,12 @@ import hashlib
 import json
 import math
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -30,13 +33,68 @@ def unit(value):
     return value / norm
 
 
-def audio(path):
-    data, rate = sf.read(path, dtype='float32', always_2d=True)
-    data = data.mean(axis=1)
-    if rate != RATE:
+def speaker_similarity(vector, exemplars):
+    """Balance the closest recording with agreement across the speaker's samples."""
+    centroid = unit(np.mean(exemplars, axis=0))
+    closest = max(float(vector @ sample) for sample in exemplars)
+    return .7 * closest + .3 * float(vector @ centroid)
+
+
+@contextmanager
+def open_audio(path):
+    try:
+        source = sf.SoundFile(path)
+    except sf.LibsndfileError:
+        if sys.platform != 'darwin' or Path(path).suffix.lower() != '.caf':
+            raise
+        # Core Audio can read an open-ended final CAF data chunk after a crash.
+        # Some libsndfile versions reject that valid layout. Work on a local
+        # disposable copy so the retained meeting audio stays byte-for-byte intact.
+        with tempfile.TemporaryDirectory() as directory:
+            decoded = str(Path(directory) / 'decoded.wav')
+            subprocess.run(['/usr/bin/afconvert', '-f', 'WAVE', '-d', 'LEF32@16000',
+                            os.fspath(path), decoded], check=True, capture_output=True)
+            with sf.SoundFile(decoded) as source:
+                yield source
+        return
+    with source:
+        yield source
+
+
+def read_mono(source, frames=-1):
+    data = source.read(frames, dtype='float32', always_2d=True).mean(axis=1)
+    rate = source.samplerate
+    if data.size and rate != RATE:
         divisor = math.gcd(rate, RATE)
         data = resample_poly(data, RATE // divisor, rate // divisor)
     return np.ascontiguousarray(data, dtype=np.float32)
+
+
+def audio(path):
+    with open_audio(path) as source:
+        return read_mono(source)
+
+
+def replay_chunks(path):
+    with open_audio(path) as source:
+        rate = source.samplerate
+        # Decode bounded blocks even for hours of multichannel lossless audio.
+        # Whole seconds of context preserve the filter phase and samples at
+        # block edges when resampling; never insert silence between packets.
+        padding = rate if rate != RATE else 0
+        block_frames = 10 * rate
+        for start in range(0, source.frames, block_frames):
+            end = min(start + block_frames, source.frames)
+            left = max(0, start - padding)
+            source.seek(left)
+            decoded = read_mono(source, min(end + padding, source.frames) - left)
+            offset = (start - left) * RATE // rate
+            count = ((end - start) * RATE + rate - 1) // rate
+            block = decoded[offset:offset + count]
+            if len(block) != count:
+                raise ValueError('录音未能完整读取。')
+            for pos in range(0, count, RATE):
+                yield block[pos:pos + RATE]
 
 
 def runs(mask):
@@ -77,6 +135,7 @@ class Engine:
         self.buffer = np.zeros(0, np.float32)
         self.total = 0
         self.last_inference = 0
+        self.previous_window_end = 0
         self.last_saved = 0
         self.observation_offset = observation_offset
         self.meeting_id = meeting_id
@@ -84,6 +143,8 @@ class Engine:
         self.unknown = self.bank['clusters']
         self.recent_regions = {}
         self.pending_candidates = []
+        self.recent_turns = []
+        self.confirmed_candidates = []
 
     def canonical(self, identity, bank=None):
         bank = bank or self.bank
@@ -105,6 +166,63 @@ class Engine:
 
     def roster(self):
         return [{k:p[k] for k in ('id','name','seconds')} for p in self.profiles]
+
+    def apply_directory(self, names, aliases):
+        """Replay explicit, ID-based contact edits from the desktop library."""
+        def stable(identity):
+            return isinstance(identity,str) and identity and identity != 'unknown' and not identity.startswith(('guest','split:','manual:','name:'))
+        if not isinstance(names,dict) or not isinstance(aliases,dict):
+            raise ValueError('人员目录格式错误。')
+        if any(not stable(i) or not isinstance(n,str) or not n.strip() or len(n)>60 for i,n in names.items()):
+            raise ValueError('人员名称或身份无效。')
+        profiles = {p['id']:p for p in self.profiles}
+        redirects = dict(self.profile_aliases, **aliases)
+        targets = {}
+        for source, dest in aliases.items():
+            if not stable(source) or not stable(dest): raise ValueError('无效的人员合并。')
+            seen = {source}
+            while dest in redirects:
+                if dest in seen: raise ValueError('人员合并包含循环。')
+                seen.add(dest); dest = redirects[dest]
+            if dest not in names and dest not in profiles: raise ValueError('保留的参会人不存在。')
+            targets[source] = dest
+        updates = {i:name.strip() for i,name in names.items() if i not in redirects and profiles.get(i,{}).get('name') != name.strip()}
+        targets = {s:t for s,t in targets.items() if self.profile_aliases.get(s) != t or s in profiles}
+        if not updates and not targets: return self.roster()
+        before = copy.deepcopy((self.profiles,self.profile_aliases,self.sessions))
+        try:
+            for identity, name in updates.items():
+                if identity in profiles: profiles[identity]['name'] = name
+                else:
+                    profile = {'id':identity,'name':name,'seconds':0,'exemplars':[],'quarantined':[],'origins':[]}
+                    self.profiles.append(profile); profiles[identity] = profile
+            for source, target in targets.items():
+                old = profiles.get(source)
+                if old:
+                    kept = profiles[target]
+                    anchor = self.profile_vectors(kept)
+                    accepted = []
+                    for i,vector in enumerate(self.profile_vectors(old)):
+                        sample = {'id':f'directory:{source}:{i}','seconds':0,'embedding':vector.tolist()}
+                        if anchor and max(float(vector@v) for v in anchor) < .4:
+                            kept.setdefault('quarantined',[]).append(sample)
+                        else: accepted.append(sample)
+                    if accepted:
+                        self.learn_profile(kept,accepted)
+                        kept['seconds'] += old.get('seconds',0) * len(accepted) / max(1,len(self.profile_vectors(old)))
+                    kept.setdefault('quarantined',[]).extend(old.get('quarantined',[]))
+                    kept.setdefault('origins',[]).extend(old.get('origins',[]))
+                    self.profiles.remove(old)
+                self.profile_aliases[source] = target
+            modified = set(updates) | set(targets) | set(targets.values())
+            for bank in self.sessions.values():
+                bank['history'] = [edit for edit in bank.get('history',[]) if not modified.intersection((edit.get('source'),edit.get('target')))]
+            self.save()
+        except Exception:
+            self.profiles,self.profile_aliases,self.sessions = before
+            self.bank = self.sessions[self.meeting_id]; self.unknown = self.bank['clusters']
+            raise
+        return self.roster()
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -207,17 +325,37 @@ class Engine:
         identity = self.canonical(cluster['id'])
         return (identity,self.label(identity),score)
 
-    def match(self, vector, seconds=0, regions=None):
+    def corroborate_candidate(self, vector, regions):
+        now = max(b for _,b in regions)
+        self.pending_candidates = [p for p in self.pending_candidates if now-p['last'] <= 20]
+        similar = [(float(vector @ p['vector']),p) for p in self.pending_candidates]
+        similarity, pending = max(similar, key=lambda item:item[0], default=(-1,None))
+        if similarity < .75:
+            self.pending_candidates.append({'vector':vector,'regions':regions,'last':now})
+            self.pending_candidates = self.pending_candidates[-10:]
+            return None
+        # Sliding windows revisit the same audio. Require a genuinely new
+        # stretch of speech, and retain the first independent voice sample.
+        fresh = self.region_seconds(regions)-self.region_overlap(regions,pending['regions'])
+        if fresh < .55 or self.region_seconds(pending['regions']) + fresh < 2.4:
+            return None
+        self.pending_candidates = [p for p in self.pending_candidates if p is not pending]
+        return pending
+
+    def match(self, vector, seconds=0, regions=None, simultaneous_ids=(), distinct_ids=()):
         self.last_match_source = 'unknown'
         if vector is None or (regions is not None and seconds < 1.2): return ('unknown','未知说话人',0.0)
         grouped = {}
+        excluded_score = -1
         for c in self.unknown:
             vectors = [unit(v['embedding']) for v in c['samples']]
             if not vectors: continue
-            score = max(float(vector@v) for v in vectors)
+            score = speaker_similarity(vector, vectors)
             identity = self.canonical(c['id'])
+            if identity in distinct_ids:
+                excluded_score = max(excluded_score, score)
+                continue
             if identity not in grouped or score>grouped[identity][0]: grouped[identity] = (score,c)
-        candidates = sorted(grouped.values(),key=lambda item:item[0],reverse=True)
         # The same clean audio reappears in successive 10 s sliding windows.
         # Use its absolute time overlap as continuity evidence, not as new people.
         if regions:
@@ -225,51 +363,75 @@ class Engine:
                              for identity,(score,c) in grouped.items()],key=lambda x:x[0],reverse=True)
             if shared and shared[0][0]>=.8 and shared[0][1]>=.55 and (len(shared)==1 or shared[0][0]-shared[1][0]>=.4):
                 _,score,c = shared[0]
+                if self.canonical(c['id']) in simultaneous_ids: return ('unknown','未知说话人',0.0)
                 return self.accept_cluster(c,vector,seconds,regions,score)
-        scored = []
+        # Naming a cluster must not give it priority over stronger anonymous
+        # meeting voices. Compare identities across both banks, counting a
+        # named cluster and its saved exemplars as evidence for one person.
+        profile_scores = {}
         for p in self.profiles:
+            if self.canonical(p['id']) != p['id']: continue
+            # A profile created solely from this meeting contains the same
+            # observations as its local cluster. Naming alone is not new
+            # acoustic evidence for applying the looser saved-person threshold.
+            origins = p.get('origins',[])
+            if origins and all(origin.get('meeting') == self.meeting_id for origin in origins) and p['id'] in grouped:
+                continue
             vectors = self.profile_vectors(p)
             if vectors:
-                centroid = unit(np.mean(vectors,axis=0))
-                score = .7*max(float(vector@v) for v in vectors)+.3*float(vector@centroid)
-                scored.append((score,p))
-        scored.sort(key=lambda x:x[0],reverse=True)
-        if scored:
-            best,p = scored[0]; margin = best-(scored[1][0] if len(scored)>1 else 0)
-            if best >= .62 and margin >= .08:
-                local = [c for c in self.unknown if self.canonical(c['id'])==p['id']]
-                c = max(local,key=lambda c:max([float(vector@unit(o['embedding'])) for o in c['samples']] or [-1])) if local else None
-                if c is None:
-                    c = {'id':p['id'],'number':len(self.unknown)+1,'samples':[],'coverage':[]}
-                    self.unknown.append(c)
-                return self.accept_cluster(c,vector,seconds,regions,best)
-        best = candidates[0][0] if candidates else -1
-        if candidates and best >= .72:
-            if len(candidates)==1 or best-candidates[1][0]>=.08:
-                return self.accept_cluster(candidates[0][1],vector,seconds,regions,best)
-            # Ambiguous is not novel. Never manufacture another near-duplicate.
-            return ('unknown','未知说话人',best)
-        if best >= .60 or seconds < 1.2:
+                score = speaker_similarity(vector, vectors)
+                if p['id'] in distinct_ids:
+                    excluded_score = max(excluded_score, score)
+                else:
+                    profile_scores[p['id']] = score
+        scores = {identity:score for identity,(score,_) in grouped.items()}
+        for identity,score in profile_scores.items():
+            scores[identity] = max(scores.get(identity,-1),score)
+        ranked = sorted(scores,key=scores.get,reverse=True)
+        best = scores[ranked[0]] if ranked else -1
+        if ranked:
+            identity = ranked[0]
+            local_score, cluster = grouped.get(identity,(-1,None))
+            saved_score = profile_scores.get(identity,-1)
+            evidence = max(local_score if local_score >= .72 else -1, saved_score if saved_score >= .62 else -1)
+            runner_up = scores[ranked[1]] if len(ranked)>1 else -1
+            if evidence >= 0 and evidence-runner_up >= .08:
+                if identity in simultaneous_ids: return ('unknown','未知说话人',0.0)
+                if cluster is None:
+                    cluster = next((c for c in self.unknown if self.canonical(c['id'])==identity),None)
+                if cluster is None:
+                    # Keep the recording's source ID distinct from the saved
+                    # person, so a later local correction can target this voice.
+                    cluster = self.new_cluster()
+                    self.bank['aliases'][cluster['id']] = identity
+                return self.accept_cluster(cluster,vector,seconds,regions,evidence)
+        if seconds < 1.2:
             return ('unknown','未知说话人',max(0,best))
-        if regions is not None and seconds < 2.4:
-            now = max((b for _,b in regions),default=0)
-            self.pending_candidates = [p for p in self.pending_candidates if now-max((b for _,b in p['regions']),default=0)<=20]
-            pending = next((p for p in self.pending_candidates if float(vector@p['vector'])>=.75),None)
-            if pending:
-                pending['count'] += 1
-                pending['seconds'] += max(0,self.region_seconds(regions)-self.region_overlap(regions,pending['regions']))
-                pending['regions'] = regions; pending['vector'] = vector
-                if pending['count'] < 2 or pending['seconds'] < 2.4: return ('unknown','未知说话人',0.0)
-                self.pending_candidates = [p for p in self.pending_candidates if p is not pending]
-            else:
-                self.pending_candidates.append({'vector':vector,'count':1,'seconds':self.region_seconds(regions),'regions':regions})
-                self.pending_candidates = self.pending_candidates[-10:]
-                return ('unknown','未知说话人',0.0)
+        # A contrast with A establishes nothing about a different local
+        # speaker B. Keep plausible but uncertain local matches unresolved.
+        plausible_local = any(score >= .60 for score,_ in grouped.values())
+        if best >= .60 and (plausible_local or not distinct_ids or best >= .72 or not regions):
+            return ('unknown','未知说话人',best)
+        pending = None
+        # Keep the original immediate discovery path for a sufficiently
+        # long voice that is clearly dissimilar to every existing identity.
+        disputed = distinct_ids and max(best, excluded_score) >= .60
+        if regions and (seconds < 2.4 or disputed):
+            pending = self.corroborate_candidate(vector,regions)
+            if pending is None:
+                return ('unknown','未知说话人',max(0,best))
+        cluster = self.new_cluster()
+        if pending:
+            self.add_observation(cluster,pending['vector'],self.region_seconds(pending['regions']),pending['regions'])
+            self.remember_confirmed_candidate(cluster, pending, vector)
+        return self.accept_cluster(cluster,vector,seconds,regions,0.0)
+
+    def new_cluster(self):
         number = max([c['number'] for c in self.unknown] or [0])+1
         while any(p['name']==f'说话人 {number}' for p in self.profiles): number += 1
         c = {'id':'guest-'+str(uuid.uuid4()),'number':number,'samples':[], 'coverage':[]}
         self.unknown.append(c)
-        return self.accept_cluster(c,vector,seconds,regions,0.0)
+        return c
 
     def add_observation(self, cluster, vector, seconds, regions):
         if seconds < 1.2: return
@@ -400,13 +562,42 @@ class Engine:
     def infer(self, samples, offset=0):
         started = time.perf_counter()
         labels, overlap, probabilities = self.segment(samples)
-        identities = []; sources = []
-        for k in range(3):
-            clean = self.isolated(samples,labels,k,probabilities)
+        identities = [None] * 3
+        sources = ['unknown'] * 3
+        clean_tracks = [self.isolated(samples,labels,k,probabilities) for k in range(3)]
+        # A single person cannot occupy both sides of a confirmed interruption.
+        # Match the better-supported track first and leave a conflicting match
+        # unknown, before it can contribute samples to that person's voiceprint.
+        vectors = [self.embedding(clean) for clean in clean_tracks]
+        # Different local tracks can alternate without ever talking at once.
+        # Independently clean, acoustically dissimilar tracks should not both
+        # inherit the same person's ID from a previous mixed sliding window.
+        distinct = {(i,j) for i in range(3) for j in range(3) if i != j
+                    and min(len(clean_tracks[i]),len(clean_tracks[j])) >= 1.2*RATE
+                    and vectors[i] is not None and vectors[j] is not None
+                    and float(vectors[i] @ vectors[j]) < .68}
+        if distinct:
+            banks = [[unit(o['embedding']) for o in c['samples']] for c in self.unknown if c['samples']]
+            banks += [self.profile_vectors(p) for p in self.profiles if p.get('embedding') or p.get('exemplars')]
+            def priority(track):
+                vector = vectors[track]
+                # The first sample precedes later windows that can mix both
+                # turns. Use it to break competing claims on the same ID.
+                score = max((.5*speaker_similarity(vector,b)+.5*float(vector@b[0]) for b in banks),default=0) if vector is not None else -1
+                return (score,len(clean_tracks[track]))
+            order = sorted(range(3),key=priority,reverse=True)
+        else:
+            order = sorted(range(3), key=lambda k: len(clean_tracks[k]), reverse=True) if overlap.any() else range(3)
+        for k in order:
+            clean = clean_tracks[k]
             mask = (labels[:,k] == 1) & (labels.sum(axis=1) == 1) & (probabilities[:,4:].sum(axis=1)<.2) & ((1-probabilities[:,0])>.8)
             regions = [[self.observation_offset+offset+(a*self.shift+self.field/2)/RATE,self.observation_offset+offset+(b*self.shift+self.field/2)/RATE] for a,b in runs(mask) if (b-a)*self.shift/RATE >= .25]
-            identities.append(self.match(self.embedding(clean),len(clean)/RATE,regions))
-            sources.append(self.last_match_source)
+            simultaneous_ids = {identity[0] for other,identity in enumerate(identities)
+                                if identity is not None and np.any(overlap & (labels[:,k] == 1) & (labels[:,other] == 1))}
+            distinct_ids = {identity[0] for other,identity in enumerate(identities)
+                            if identity is not None and identity[0]!='unknown' and (k,other) in distinct}
+            identities[k] = self.match(vectors[k],len(clean)/RATE,regions,simultaneous_ids,distinct_ids)
+            sources[k] = self.last_match_source
         links = self.bank.setdefault('cannotLinks',[])
         for first in range(3):
             for second in range(first+1,3):
@@ -431,6 +622,64 @@ class Engine:
         events = [e for e in events if e['end']-e['start']>=.12]
         return {'type':'turns','mappings':dict(self.profile_aliases,**self.bank['aliases']),'names':self.identity_names(self.bank),'replaceFrom':offset,'end':offset+len(samples)/RATE,'events':events,'inferenceSeconds':round(time.perf_counter()-started,4)}
 
+    def remember_confirmed_candidate(self, cluster, pending, vector):
+        # Pending observations use meeting time; outgoing turns use time since
+        # the current recording started, including when a meeting is resumed.
+        ranges = [(a - self.observation_offset, b - self.observation_offset) for a,b in pending['regions']]
+        self.confirmed_candidates.append((cluster['id'], ranges, float(pending['vector'] @ vector)))
+
+    def recover_initial_turn(self, turn):
+        if turn['overlap'] or turn['speakerIDs'] != ['unknown']:
+            return turn
+        start, end = turn['start'], turn['end']
+        matches = []
+        for source, ranges, score in self.confirmed_candidates:
+            covered = self.region_overlap([(start, end)], ranges)
+            if covered > 0:
+                matches.append((source, score, covered))
+        if len(matches) != 1:
+            return turn
+        source, score, covered = matches[0]
+        # Allow small shifts at a segmentation edge, never an adjacent reply.
+        if end - start - covered > min(.10, .15 * (end - start)):
+            return turn
+        identity = self.canonical(source)
+        return dict(turn, sourceIDs=[source], speakerIDs=[identity],
+                    speakers=[self.label(identity)], confidence=round(score, 4))
+
+    def publish_confirmed_turns(self, result):
+        # An independent reply can confirm a pending voice after its first
+        # clean observation has scrolled out of the inference window.
+        boundary = result['replaceFrom']
+        cutoff = (self.total - self.window) / RATE - 22
+        prefix = [dict(turn, end=min(turn['end'], boundary)) for turn in self.recent_turns
+                  if turn['start'] < boundary and turn['end'] > cutoff]
+        self.confirmed_candidates = [entry for entry in self.confirmed_candidates if entry[1][-1][1] > cutoff]
+        current = result['events']
+        if self.confirmed_candidates:
+            revised = [self.recover_initial_turn(turn) for turn in prefix]
+            current = [self.recover_initial_turn(turn) for turn in current]
+            first = next((i for i,(old,new) in enumerate(zip(prefix,revised)) if old is not new),len(prefix))
+            if first < len(prefix):
+                result['replaceFrom'] = revised[first]['start']
+            result['events'] = revised[first:] + current
+            prefix = revised
+        self.recent_turns = prefix + current
+        return result
+
+    def infer_buffer(self):
+        start = self.total - len(self.buffer)
+        result = self.infer(self.buffer, start / RATE)
+        # The very left edge has lost all preceding acoustic context. For that
+        # second, keep the earlier window's estimate if it actually covered it.
+        if start > 0 and self.previous_window_end > start:
+            boundary = min(start + RATE, self.previous_window_end) / RATE
+            result['replaceFrom'] = boundary
+            result['events'] = [dict(event, start=max(event['start'], boundary))
+                                for event in result['events'] if event['end'] > boundary]
+        self.previous_window_end = self.total
+        return self.publish_confirmed_turns(result)
+
     def push(self, samples, rate):
         if rate != RATE:
             divisor = math.gcd(rate,RATE); samples = resample_poly(samples,RATE//divisor,rate//divisor)
@@ -438,7 +687,7 @@ class Engine:
         self.total += len(samples)
         if self.total-self.last_inference < 2*RATE: return None
         self.last_inference = self.total
-        result = self.infer(self.buffer,(self.total-len(self.buffer))/RATE)
+        result = self.infer_buffer()
         if time.monotonic()-self.last_saved > 10:
             self.save(); self.last_saved = time.monotonic()
         return result
@@ -456,7 +705,7 @@ def main():
                 result = engine.push(np.frombuffer(base64.b64decode(request['pcm']),dtype='<f4'),int(request['rate']))
             elif command == 'reset': engine.reset(request.get('meetingID',request.get('sessionID','temporary')),request.get('offset',0)); result = {'type':'reset'}
             elif command == 'flush':
-                result = engine.infer(engine.buffer,(engine.total-len(engine.buffer))/RATE) if len(engine.buffer) else {'type':'flushed'}
+                result = engine.infer_buffer() if len(engine.buffer) else {'type':'flushed'}
                 engine.save()
             elif command == 'replay':
                 if request.get('rebuild'):
@@ -469,14 +718,13 @@ def main():
                         bank['algorithmVersion'] = 2
                 engine.reset(request['meetingID'])
                 for path in request['paths']:
-                    samples = audio(path)
-                    for start in range(0,len(samples),RATE):
-                        update = engine.push(samples[start:start+RATE],RATE)
+                    for samples in replay_chunks(path):
+                        update = engine.push(samples,RATE)
                         if update:
                             update['sessionID'] = request['sessionID']
                             print(json.dumps(update,ensure_ascii=False),flush=True)
                 if len(engine.buffer):
-                    update = engine.infer(engine.buffer,(engine.total-len(engine.buffer))/RATE)
+                    update = engine.infer_buffer()
                     update['sessionID'] = request['sessionID']
                     print(json.dumps(update,ensure_ascii=False),flush=True)
                 engine.save()
@@ -488,6 +736,8 @@ def main():
                 person = {'id':str(uuid.uuid4()),'name':name,'seconds':0,'exemplars':[],'quarantined':[],'origins':[]}
                 engine.profiles.append(person); engine.save()
                 result = {'type':'contact','meetingID':request['meetingID'],'personID':person['id'],'personName':name,'profiles':engine.roster()}
+            elif command == 'directory':
+                result = {'type':'profiles','profiles':engine.apply_directory(request['names'],request['aliases'])}
             elif command == 'label':
                 result = engine.name_or_merge(request['meetingID'],request['source'],request.get('name',''),request.get('target'),request.get('newPerson',False))
             elif command == 'undo': result = engine.undo_identity(request['meetingID'])

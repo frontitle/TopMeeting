@@ -31,3 +31,22 @@ test('invalid history is preserved and only a valid backup can restore it',async
   await assert.rejects(unavailable.load());await assert.rejects(unavailable.save(meeting('empty')));
   assert.equal(await fs.readFile(file.file,'utf8'),'broken again');
 });
+
+test('moving to trash and restoring publish only after an archive write succeeds',async t=>{
+  const file=await library(t);
+  const meetings=meeting('Design review'),item=meetings[0];
+  item.lines=[{text:'Keep this line.'}];
+  item.recordings=['original.webm'];item.notes='Keep these notes.';
+  await file.save(meetings);
+  for(const deletedAt of ['2026-12-01T00:00:00Z',null]){
+    const before=structuredClone(item);
+    await fs.writeFile(file.file,'externally changed');
+    await assert.rejects(file.save(meetings,{meeting:item,deletedAt}));
+    assert.deepEqual(item,before);
+    assert.equal(await fs.readFile(file.file,'utf8'),'externally changed');
+    await fs.writeFile(file.file,file.last);
+    await Promise.all([file.save(meetings,{meeting:item,deletedAt}),file.save(meetings)]);
+    assert.deepEqual(item,{...before,deletedAt});
+    assert.deepEqual(await new MeetingFile(path.dirname(file.file)).load(),meetings);
+  }
+});

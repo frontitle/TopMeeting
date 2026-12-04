@@ -1,1 +1,19 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'"><link rel="stylesheet" href="overlay.css"></head><body><header><strong id="state">正在聆听</strong><span id="speaker"></span></header><div id="caption"></div><footer><time></time><div id="wave"></div><button id="pause" aria-label="暂停">Ⅱ</button><button id="end" aria-label="结束会议">结束</button></footer><script src="overlay.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'none'; img-src 'self' data:"><link rel="stylesheet" href="icons.css"><link rel="stylesheet" href="overlay.css"><title>实时聆听</title></head>
+<body data-compact="true">
+  <header>
+    <span id="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+    <span id="speaker">正在聆听</span>
+    <span class="dot" aria-hidden="true"></span><time aria-label="会议时长">00:00</time>
+    <div class="controls">
+      <button id="pause" aria-label="暂停录音" title="暂停录音"></button>
+      <button id="end" aria-label="结束会议" title="结束会议"></button>
+      <span class="divider" aria-hidden="true"></span>
+      <button id="compactOpen" aria-label="展开主界面" title="展开主界面">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 2.5h4.5V7m0-4.5-5 5M7 13.5H2.5V9m0 4.5 5-5"/></svg>
+      </button>
+    </div>
+  </header>
+  <div id="caption" role="group" aria-label="实时字幕"><span aria-hidden="true"></span></div>
+  <script src="live-caption.js"></script><script src="overlay.js"></script>
+</body></html>

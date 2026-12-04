@@ -11,13 +11,22 @@ import time
 from pathlib import Path
 import numpy as np
 import soundfile as sf
-from engine import Engine, audio, RATE
+from scipy.signal import resample_poly
+from engine import Engine, audio, replay_chunks, RATE
 
 ROOT = Path(__file__).resolve().parent.parent
 report = {'date':'2026-11-03','fixture':'k2-fsa/sherpa-onnx speaker-segmentation-models/0-four-speakers-zh.wav','checks':[]}
 with tempfile.TemporaryDirectory() as tmp:
     e = Engine(ROOT/'voice_engine/models',Path(tmp)/'profiles.json')
     raw = audio(ROOT/'tests_audio/four-speakers-zh.wav')
+    # Archive replay must preserve filter output across block edges and the
+    # last partial second, including a seek in stereo Apple Lossless CAF.
+    recording = Path(tmp) / 'archive.caf'
+    channels = np.column_stack((raw[:21*RATE+137], raw[:21*RATE+137] * .5))
+    sf.write(recording, resample_poly(channels, 441, 160), 44100, subtype='ALAC_16')
+    packets = list(replay_chunks(recording))
+    assert all(len(packet) == RATE for packet in packets[:-1]) and 0 < len(packets[-1]) < RATE
+    assert np.array_equal(np.concatenate(packets), audio(recording))
     for name,start,end in [('enroll-a',1,5),('enroll-b',28,32),('heldout-a',22,25),('heldout-b',34,37)]:
         sf.write(ROOT/f'tests_audio/{name}.wav',raw[start*RATE:end*RATE],RATE)
     e.reset('automatic-meeting')
@@ -96,10 +105,12 @@ with tempfile.TemporaryDirectory() as tmp:
     report['appRecordings'] = []
     for path in ([] if os.environ.get('TOPMEETING_PUBLIC_FIXTURES_ONLY')=='1' else sorted((Path.home()/'Library/Application Support/TopMeeting').glob('*.caf'))):
         e.reset('private-diagnostic-'+path.stem); samples = audio(path); timeline = []; times = []
-        for end in range(2*RATE,len(samples)+2*RATE,2*RATE):
-            end = min(end,len(samples)); start = max(0,end-e.window)
-            r = e.infer(samples[start:end],start/RATE); times.append(r['inferenceSeconds'])
-            timeline = [t for t in timeline if t['end'] <= r['replaceFrom']]+r['events']
+        for start in range(0,len(samples),2*RATE):
+            r = e.push(samples[start:start+2*RATE],RATE) or e.infer_buffer()
+            times.append(r['inferenceSeconds'])
+            boundary = r['replaceFrom']
+            timeline = [dict(t,end=min(t['end'],boundary)) for t in timeline
+                        if t['start'] < boundary] + r['events']
         report['appRecordings'].append({'file':path.name,'durationSeconds':round(len(samples)/RATE,2),'speechIntervals':len(timeline),'overlapSeconds':round(sum(t['end']-t['start'] for t in timeline if t['overlap']),3),'meanInferenceSeconds':round(float(np.mean(times)),4),'limitation':'No manually labelled speaker/overlap ground truth. These numbers are diagnostics, not accuracy.'})
     report['profilesPersistence'] = Engine(ROOT/'voice_engine/models',Path(tmp)/'profiles.json').roster()
     report['profileFilePermissions'] = oct((Path(tmp)/'profiles.json').stat().st_mode & 0o777)

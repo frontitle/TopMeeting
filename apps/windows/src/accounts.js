@@ -17,15 +17,24 @@ function fields(){
   }
   $('accountMessage').textContent=service.id==='feishu'?'请使用你注册的飞书应用，在开放平台配置回调 http://127.0.0.1:39427/callback。授权页会显示该应用名称。':service.id==='tencent'?'从 docs.qq.com/open/auth/mcp.html 获取个人授权。':'';
 }
-$('accounts').onclick=()=>{
-  $('service').replaceChildren();for(const a of state.accounts){const option=document.createElement('option');option.value=a.id;option.textContent=a.name;$('service').append(option);}
+let accountPending=false;
+function showAccounts() {
+  if(accountPending)return;
+  const previous=$('service').value;
+  $('service').replaceChildren();
+  for(const account of state.accounts) {
+    const option=element('option','',account.name);option.value=account.id;$('service').append(option);
+  }
   const active=state.accounts.find(account=>account.enabled);
   if(active)$('service').value=active.id;
-  fields();$('accountDialog').showModal();
-};
-$('closeAccounts').onclick=()=>$('accountDialog').close();$('service').onchange=fields;
+  else if(state.accounts.some(account=>account.id===previous))$('service').value=previous;
+  fields();
+}
+$('service').onchange=fields;
 async function accountAction(action){
-  const buttons=Array.from($('accountDialog').querySelectorAll('button'));
+  if(accountPending)return;
+  accountPending=true;
+  const buttons=Array.from($('accountForm').querySelectorAll('button'));
   buttons.forEach(b=>b.disabled=true);$('service').disabled=true;
   const id=$('service').value;
   try{
@@ -36,7 +45,7 @@ async function accountAction(action){
     }else state.accounts=await api.configureAccount(id,action==='unlink'?'disconnect':$('autoDoc').checked?'enable':'disable');
     fields();$('accountMessage').textContent='设置已保存';
   }catch(error){$('accountMessage').textContent=error.message;}
-  finally{buttons.forEach(b=>b.disabled=false);$('service').disabled=false;const bound=state.accounts.some(a=>a.id===id && a.label);$('saveAuto').disabled=$('unlink').disabled=!bound;}
+  finally{accountPending=false;buttons.forEach(b=>b.disabled=false);$('service').disabled=false;const bound=state.accounts.some(a=>a.id===id && a.label);$('saveAuto').disabled=$('unlink').disabled=!bound;}
 }
 $('bindAccount').onclick=()=>accountAction('bind');$('saveAuto').onclick=()=>accountAction('save');$('unlink').onclick=()=>accountAction('unlink');
 window.renderDocLinks=m=>{

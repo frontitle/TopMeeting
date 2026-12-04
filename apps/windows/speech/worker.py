@@ -6,27 +6,52 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from models import FILES, install, valid
+from models import install, installed_decoder, models_ready
 
 def emit(event):
     print(json.dumps(event, ensure_ascii=True), flush=True)
 
+
+def sync_directory(engine, profiles):
+    file = Path(profiles).with_name("participants.json")
+    try:
+        data = json.loads(file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    if data.get("version") != 1:
+        raise ValueError("无法读取常用人员目录")
+    engine.apply_directory({key: person["name"] for key, person in data["people"].items()}, data["aliases"])
+
+def make_recognizer(root, decoder):
+    import sherpa_onnx
+    return sherpa_onnx.OnlineRecognizer.from_transducer(
+        tokens=str(root / "tokens.txt"),
+        encoder=str(root / "encoder-epoch-99-avg-1.int8.onnx"),
+        decoder=str(decoder),
+        joiner=str(root / "joiner-epoch-99-avg-1.int8.onnx"),
+        enable_endpoint_detection=True, rule2_min_trailing_silence=2.2,
+        rule3_min_utterance_length=45, provider="cpu", num_threads=2)
+
+
 class Session:
     def __init__(self, root, profiles, meeting, offset):
-        import sherpa_onnx
         from engine import Engine
+        decoder = installed_decoder(root)
+        if decoder is None:
+            raise ValueError("请先在设置中下载或修复本地语音模型")
         try:
             self.voice = Engine(root, profiles)
             self.voice.reset(meeting, offset)
         except Exception:
             self.voice = None
             emit({"type":"warning","message":"声纹资料暂不可用，本场继续本地转写。"})
+        if self.voice is not None:
+            try:
+                sync_directory(self.voice, profiles)
+            except (OSError, ValueError, TypeError, KeyError):
+                emit({"type":"warning","message":"人员目录暂未同步，本场继续使用已有声纹。"})
 
-        self.recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-            tokens=str(root / "tokens.txt"),
-            **{k: str(root / (k + "-epoch-99-avg-1.int8.onnx")) for k in ["encoder", "decoder", "joiner"]},
-            enable_endpoint_detection=True, rule2_min_trailing_silence=2.2,
-            rule3_min_utterance_length=45, provider="cpu", num_threads=2)
+        self.recognizer = make_recognizer(root, decoder)
         self.stream = self.recognizer.create_stream()
         self.time = self.start = 0.0
         self.offset = offset
@@ -50,8 +75,12 @@ class Session:
             if roster != self.roster:
                 self.roster = roster
                 emit({"type":"roster","speakers":roster})
-            self.recent = [p for p in self.recent if p["end"] >= boundary]
+            # A second reply can resolve an earlier paragraph after the live
+            # inference boundary has passed it. Keep it alongside its turns.
+            self.recent = [p for p in self.recent if p["end"] >= self.time-70]
             for paragraph in self.recent:
+                if paragraph["end"] < boundary:
+                    continue
                 assignment = self.speaker(paragraph["start"],paragraph["end"])
                 if assignment != paragraph["assignment"]:
                     paragraph["assignment"] = assignment
@@ -64,6 +93,7 @@ class Session:
             self.update_turns(operation())
         except Exception:
             self.voice = None
+            self.recent.clear()
             emit({"type":"warning","message":"声纹处理已暂停，录音和本地转写继续。"})
 
     def speaker(self, start, end):
@@ -97,9 +127,10 @@ class Session:
     def finalize(self, text):
         if text:
             if self.voice is not None and self.voice.total != self.voice.last_inference:
-                self.apply_voice(lambda: self.voice.infer(self.voice.buffer,(self.voice.total-len(self.voice.buffer))/16000))
+                self.apply_voice(self.voice.infer_buffer)
             assignment = self.speaker(self.start,self.time)
-            self.recent.append({"start":self.start,"end":self.time,"assignment":assignment})
+            if self.voice is not None:
+                self.recent.append({"start":self.start,"end":self.time,"assignment":assignment})
             emit({"type":"final","text":text,"start":self.start+self.offset,"end":self.time+self.offset,**assignment})
         self.recognizer.reset(self.stream)
         self.start = self.time
@@ -130,16 +161,53 @@ def main():
     mode, directory, profiles, *args = sys.argv[1:]
     root = Path(directory)
     if mode == "check":
-        emit({"type":"modelStatus","ready":all(valid(root/name,digest) for name,(digest,_) in FILES.items())})
+        emit({"type":"modelStatus","ready":models_ready(root)})
         return
     if mode == "install":
         install(root, lambda count,total: emit({"type":"modelProgress","count":count,"total":total}))
         return
-    if not all(valid(root/name,digest) for name,(digest,_) in FILES.items()):
+    if mode == "split":
+        import tempfile
+        from models import FILES, SEGMENT, valid
+        from engine import Engine
+        from recover import decode_recording
+        from speaker_split import compare
+        if not all(valid(root / model, FILES[model][0]) for model in ("embedding.onnx", SEGMENT + "/model.onnx")):
+            raise ValueError("请先在设置中下载或修复本地声纹模型")
+        request = json.load(sys.stdin)
+        with tempfile.TemporaryDirectory() as tmp:
+            scratch = Path(tmp)
+            files, durations, offsets = [], {}, {}
+            spans = request["anchors"] + request["spans"]
+            elapsed = 0
+            for index in sorted({span["index"] for span in spans}):
+                file = scratch / f"{index}.wav"
+                durations[index] = decode_recording(request["paths"][index], file)
+                offsets[index] = elapsed
+                elapsed += durations[index]
+                files.append(str(file))
+            def absolute(span):
+                index, start, end = span["index"], span["start"], span["end"]
+                if not 0 <= start < end <= durations[index] + .001:
+                    return {"start": -1, "end": -1}
+                return {"start": offsets[index]+start, "end": offsets[index]+min(end,durations[index])}
+            analyzer = Engine(root, scratch / "unused-profiles.json")
+            result = compare({"paths":files, "anchors":list(map(absolute,request["anchors"])),
+                              "spans":list(map(absolute,request["spans"]))}, analyzer)
+            if result.get("error"):
+                raise ValueError(result["error"])
+            emit({"type":"splitResult", "rows":result["rows"]})
+        return
+    if not models_ready(root):
         raise ValueError("请先在设置中下载或修复本地语音模型")
+    if mode == "recover":
+        from recover import review_recording
+        emit(review_recording(root, profiles, *args, make_recognizer=make_recognizer))
+        return
     if mode == "name":
         from engine import Engine
         engine=Engine(root, profiles)
+        sync_directory(engine,profiles)
         engine.reset(args[0])
         result=engine.name_or_merge(args[0],args[1],args[2],target=args[3] if len(args)>3 else None)
         emit(result)
@@ -157,8 +225,9 @@ def main():
             try:
                 if session.voice is None:
                     raise ValueError("本场声纹处理已暂停")
+                sync_directory(session.voice,profiles)
                 emit(session.voice.name_or_merge(args[0],request["source"],request["name"],target=request.get("target")))
-            except ValueError as error:
+            except (OSError, ValueError, TypeError, KeyError) as error:
                 emit({"type":"identityError","message":str(error)})
         else:
             samples = np.frombuffer(base64.b64decode(request["pcm"],validate=True), dtype="<f4")

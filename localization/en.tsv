@@ -39,7 +39,6 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 加入常用术语，用于后续会议	Remember this term for future meetings
 原文已更新，请重新选择。	The text changed. Please select it again.
 双击打开会议；拖动调整位置	Double-click to open meeting; drag to move
-发送给会议 AI	Send to meeting assistant
 取消	Cancel
 可从左下角设置检查连接，再使用下方按钮更新纪要。	Check the connection in Settings, then update your notes below.
 同步本场	Sync meeting
@@ -73,7 +72,6 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 打开文档	Open document
 打开飞书授权页面	Open Feishu authorization
 按需更新 · 会后自动总结	Update on demand · summarize when finished
-提问 · 纠错 · 补充语境	Ask · correct · add context
 搜索会议、纪要或说话人	Search meetings…
 搜索或添加新的说话人	Search or add a speaker
 撤销上次修改	Undo last change
@@ -94,10 +92,8 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 标记或合并说话人	Name or merge speakers
 核对后允许重试…	Verify and allow retry…
 检查连接	Check connection
-正在回复	Responding
 正在回放分析已有录音…	Analyzing saved audio…
 正在应用姓名…	Applying name…
-正在思考…	Thinking…
 正在收尾	Finishing
 正在整理会议脉络	Organizing discussion
 正在梳理整场讨论…	Summarizing the discussion…
@@ -131,8 +127,6 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 结构化纪要	Structured notes
 继续录音	Resume recording
 自动发现声音，标记姓名后建立声纹	Discover voices automatically; name speakers to build profiles
-补充会议背景、纠正理解，或问问刚才讨论了什么。	Add context, correct an interpretation, or ask about the discussion.
-补充语境，或向会议助手提问…	Add context or ask the meeting assistant…
 让每一次讨论，都有清晰的结论	Turn discussion into clear outcomes
 设置	Settings
 识别增益	Recognition gain
@@ -147,7 +141,6 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 返回会议资料库	Back to meetings
 远程 OpenClaw	Remote OpenClaw
 选词纠错时会暂停跟随	Following pauses while you correct text
-重试回复	Retry reply
 飞书会议文档	Feishu meeting document
 飞书授权二维码	Feishu authorization QR code
 飞书文档	Feishu documents
@@ -160,7 +153,6 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 识别语言在下次录音生效，首次使用可能下载本机模型。语言选择不改变原始发言。	The selected language applies to the next recording. First use may download an on-device model. Original speech is preserved.
 通用	General
 扩展	Extensions
-总结与会议助手	Summaries and assistant
 模型扩展	Model extension
 服务地址	Service URL
 模型名称	Model name
@@ -229,3 +221,220 @@ TopMeeting 实时聆听	TopMeeting Live Captions
 无法播放录音，请检查声音输出设备。	Check your sound output device and try playing the recording again.
 录音文件写入失败，录音已停止。请检查磁盘空间和文件权限后继续录音。	Recording stopped because the audio file could not be written. Check disk space and file permissions before resuming.
 无法复制识别音频缓冲区，原始录音仍在保存。	A transcription buffer could not be copied. Audio is still being recorded.
+重叠发言 · 说话人待确认	Overlapping speech · speakers unconfirmed
+录音已结束	Recording ended
+部分发言身份待确认	Speaker unconfirmed for part of this passage
+已删除的会议会显示在这里。	Deleted meetings appear here.
+清除搜索	Clear search
+在设置的扩展中连接模型，即可提取议题、决策和待办。	Connect a model in Settings → Extensions to extract topics, decisions and action items.
+连接模型后可更新纪要。	Connect a model to update these notes.
+尚无纪要	No notes yet
+主题、决策和待办将显示在这里。	Topics, decisions and action items will appear here.
+会议结束后将生成整场总结，也可以在会中更新。	Notes are generated at the end of the meeting. You can also update them while recording.
+录音前可调整识别增益。多人会议建议使用标准或宽谱麦克风模式，保留远处的声音。	Adjust recognition gain before recording. For a room meeting, use Standard or Wide Spectrum microphone mode to capture distant voices.
+点击姓名即可标记。如果同一个人被识别了两次，可以在这里合并。	Click a name to label a voice. Merge entries here when one person has been identified twice.
+绑定专用应用	Bind dedicated app
+飞书应用 App ID	Feishu App ID
+飞书应用 App Secret	Feishu App Secret
+解除此设备的飞书绑定？	Disconnect Feishu on this device?
+Google 桌面应用 Client ID	Google desktop app Client ID
+钉钉应用 AppKey	DingTalk AppKey
+知识库空间 ID	Knowledge space ID
+操作人 Union ID	Operator Union ID
+父节点 ID（选填）	Parent node ID (optional)
+已与集成共享的父页面 ID	Parent page ID shared with the integration
+腾讯文档个人 MCP Token	Tencent Docs personal MCP token
+Notion 内部集成 Token	Notion internal integration token
+在实录中查看	Show in transcript
+发言内容	Passage text
+正在本机分辨同时发言	Separating overlapping voices on this device
+复核抢话	Review overlap
+在本机分离两路声音并转写	Separate and transcribe both voices on this device
+分轨实录	Separated voices
+校对分轨实录	Review separated voices
+回听这一路声音	Play this voice
+声音 A · 身份待确认	Voice A · unconfirmed speaker
+声音 B · 身份待确认	Voice B · unconfirmed speaker
+文字待听校	Listen to check the words
+声音 A	Voice A
+声音 B	Voice B
+选择说话人	Choose speaker
+身份待确认	Unconfirmed speaker
+分轨结果写入失败	Could not save the separated audio.
+本地声音分离未完成，可以重试。	Local voice separation did not finish. Try again.
+本地声音分离组件版本不匹配。	The local voice separation component is incompatible.
+本地分轨文件无效。	A separated audio file is invalid.
+本机未安装该语言的转写模型。	The speech model for this language is not installed on this device.
+无法播放分轨录音。	Could not play the separated voice.
+分轨草稿	Separated voice drafts
+已校对	Reviewed
+未发现可分辨的同时发言	No separable overlapping voices found
+可能同时发言	Possible overlap
+听不清，可回听	Unclear · listen back
+分轨候选	Possible separated voices
+说话人识别已就绪	Speaker recognition is ready
+移除此分轨	Remove voice tracks
+保留原始实录与录音	Keep the original transcript and recording
+声纹引擎准备中	Starting speaker recognition
+本地声纹匹配与重叠检测已就绪	Speaker matching and overlap detection are ready
+检测到多人重叠发言 · 混合语音不强行归属	Overlapping voices detected · speaker identity unconfirmed
+已有录音分析完成，可试听、标记或合并说话人。	Recording analysis complete. Listen, name or merge speakers.
+声纹分析失败。	Speaker analysis failed.
+正在从已有录音发现不同声音，原文和原音保持不变…	Finding speakers in the recording…
+等待人声	Waiting for speech
+已展开	Expanded
+已折叠	Collapsed
+保存	Save
+会议资料库	Meeting library
+搜索会议	Search meetings
+收起资料库	Close meeting library
+跟随中	Following
+跟随已暂停	Following paused
+回到最新	Back to latest
+本场	This meeting
+改为	Replace with
+应用到同一声纹的发言	Applies to speech with this voice profile
+只修改本段的说话人	Changes the speaker for this paragraph only
+%d 条新发言	New entries · %d
+打开会议资料库，选择「新建会议」开始。	Open the meeting library and choose New meeting to begin.
+疑似同时发言	Possible overlap
+智能纪要	AI Notes
+未连接模型	No model connected
+连接未验证	Connection unverified
+连接中	Connecting
+生成中	Generating notes
+连接失败	Connection failed
+生成失败	Couldn’t generate notes
+已就绪	Ready
+暂无纪要	No notes yet
+检查模型连接后重试。	Check the model connection and try again.
+本次生成未完成，可以重试。	The response was interrupted. Try again.
+正在等待模型响应。	Waiting for your agent.
+正在整理本场发言。	Your agent is writing the notes.
+会议实录已保留。	Your transcript is saved.
+会议有了实录，就可以生成纪要。	Notes are available once the meeting has a transcript.
+设置模型	Configure model
+生成纪要	Generate notes
+重试	Retry
+打开会议文档	Open meeting document
+无法连接模型，请检查连接设置。	Check the model connection in Settings.
+未收到完整纪要，可重试。	The response was incomplete. Try again.
+已有实录，点击右上角生成纪要。	Use the button at the top right to generate notes from the transcript.
+标记两人同时发言	Mark two simultaneous speakers
+同时发言	Simultaneous speech
+已核对这一路文字	I have checked this track’s transcript
+回听原始录音	Listen to the original recording
+填写抢话相对本段开头的起止秒数。	Enter when the overlap begins and ends, in seconds from the start of this paragraph.
+开始（秒）	Start (seconds)
+结束（秒）	End (seconds)
+第一位说话人	First speaker
+第二位说话人	Second speaker
+移除双人标记	Remove pair label
+确认同时发言	Confirm simultaneous speakers
+会议已变更，请重新选择。	The meeting has changed. Reopen it and try again.
+请选择两位不同的说话人。	Select two different speakers.
+这段发言已变更，请重新选择。	This passage has changed. Select it again.
+请在这段发言内选择有效的起止时间。	Choose a valid time range within this paragraph.
+拆分说话人	Split speaker
+撤销上次拆分	Undo last speaker split
+选中错标片段可单独改标。各选一段两人的清晰发言，可批量对比。	Reassign a single passage, or pick a clear sample from each person to compare all solo passages.
+选择清晰的单人发言	Select clear solo speech
+另一位说话人	Second speaker
+新建本场说话人	Create a speaker for this meeting
+新说话人的称呼（选填）	New speaker name (optional)
+原说话人参照	Original speaker sample
+另一人参照	Second speaker sample
+勾选要改给另一人的片段。两列分数分别是与原说话人和另一人的相似度。	Select passages to move. Scores show similarity to the original speaker and the second speaker, respectively.
+待听	Listen
+建议拆出	Move
+建议保留	Keep
+正在对比声纹…	Comparing voices…
+重新选参照	Choose other samples
+改标 %d 段	Reassign %d passages
+对比声纹	Compare voices
+请选择两段不同的单人发言。	Choose two different solo passages.
+两段参照的声纹过于接近，请试听并更换参照。	The samples sound too similar. Listen and choose different passages.
+声纹对比失败，请检查原始录音和本地模型。	Comparison failed. Check the recording and the local models.
+发言归属已变更，请重新对比。	Speaker assignments have changed. Run the comparison again.
+声纹对比结果不完整。	The comparison is incomplete.
+无法保存声纹对比结果。	Could not save the comparison.
+新说话人	New speaker
+本场称呼	Name in this meeting
+保存称呼	Save name
+合并这两份已命名声纹？	Merge these two named voice profiles?
+合并会影响使用这两份声纹的会议。若只有部分发言标错，请使用拆分说话人。	This changes meetings that use either profile. To correct individual passages, choose Split speaker.
+这个人名下还没有足够长的单人片段作参照。	This speaker has no solo passage long enough to use as a reference.
+拆出说话人 %@	Split out speaker %@
+录音结束后可拆分另一位说话人	Split another speaker after recording ends
+仅改这一段	Reassign just this passage
+原说话人的参照不够清晰，请换一段较长的单人发言。	The original speaker sample is unclear. Choose a longer solo passage.
+另一人的参照不够清晰，请换一段较长的单人发言。	The second speaker sample is unclear. Choose a longer solo passage.
+历史会议	Meeting history
+常用参会人	People
+重命名	Rename
+移入最近删除	Move to Recently Deleted
+返回	Back
+新增参会人	Add person
+先保存姓名，开会时可以关联声音。	Save their name now and link their voice in a meeting.
+修改姓名	Rename person
+将更新此人在 %d 场会议中的姓名。	This updates their name in %d meetings.
+确认改名	Confirm rename
+合并参会人	Merge people
+合并至	Merge into
+选择保留的参会人	Choose the person to keep
+确认是同一人后，将「%@」并入「%@」。涉及 %d 场会议。	Merge “%@” into “%@” if they are the same person. This affects %d meetings.
+确认合并	Confirm merge
+新增	Add
+搜索姓名或称呼	Search by name
+已收藏	Favorites
+全部	All
+标记会议中的姓名后，可在这里找到参会人。	People you name in meetings appear here.
+没有匹配的参会人	No matching people
+%d 场会议	%d meetings
+历史文字标记	Text label from history
+取消收藏	Remove from favorites
+收藏	Favorite
+相关会议	Related meetings
+尚无关联会议	No meetings yet
+请等待当前录音或人员操作完成。	Wait for the current recording or identity update to finish.
+该记录缺少可复用的人员身份。	This text label has no linked person.
+请输入 1–160 个字的会议名称。	Enter a meeting name of 1–160 characters.
+资料库已变更，请重新打开客户端后再操作。	The library changed. Reopen the app and try again.
+建议拆出 %d 段 · 待听 %d 段 · 建议保留 %d 段	Move %d · Listen %d · Keep %d
+在相关会议中标记姓名，即可关联到常用参会人。	Open a related meeting and assign this speaker to a saved person.
+全部项目	All projects
+按项目筛选	Filter by project
+设置项目…	Set project…
+选择已有项目	Choose an existing project
+项目	Project
+项目名称最多 60 个字。	Project names can contain up to 60 characters.
+常用参会人目录读取失败，已保留原件。	The people directory could not be read. The original file is preserved.
+项目名称（可留空）	Project name (optional)
+清除项目	Clear project
+保存项目	Save project
+未分类	Unassigned
+项目名称（留空可清除）	Project name (leave blank to clear)
+开始新录音	New recording
+继续会议	Resume meeting
+本场暂无实录	No transcript yet
+从右上角继续录音，新发言会保存在本场会议里。	Resume recording at the top right to add speech to this meeting.
+恢复这场会议后可以继续录音。	Restore this meeting to resume recording.
+继续录制本场会议	Resume this meeting
+最近会议	Recent meetings
+查看全部会议	View all meetings
+阅读视图	Reading view
+新录音会显示在这里。	Your recordings will appear here.
+开始录音后，在这里阅读实录与纪要。	Your transcript and notes appear here once you start recording.
+未命名会议	Untitled meeting
+新会议	New meeting
+结束录音	End recording
+打开主界面	Open main window
+纪要模型	Notes model
+压缩录音…	Compress recordings…
+压缩录音	Compress recordings
+压缩这场会议的录音？	Compress this meeting’s recordings?
+将在本机用 16 位压缩音频替换本场旧录音。原采样率和声道将保留，旧录音的更高位深无法恢复。	Replace this meeting’s older recordings with compressed 16-bit audio on this Mac. Sample rate and channels are preserved. Higher bit depth cannot be restored.
+正在压缩录音…	Compressing recordings…
+录音压缩完成，已节省 %@。	Recording compression saved %@.
+未节省空间。已压缩或尚未写完的录音会跳过。	No space saved. Compressed recordings and recordings still being written are skipped.
+已节省 %@，有 %ld 段未处理。请检查录音文件和磁盘空间后重试。	Saved %@. Could not process %ld recording segment(s). Check the audio files and available disk space, then try again.

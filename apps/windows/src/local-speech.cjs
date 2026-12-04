@@ -5,6 +5,7 @@ const readline = require('node:readline');
 class LocalSpeech {
   constructor(resources, data, onEvent) {
     this.python = path.join(resources, 'speech', 'python.exe');
+    this.separator = path.join(resources, 'speech', 'mossformer2_ss_16k.onnx');
     this.worker = path.join(resources, 'speech', 'worker.py');
     this.models = path.join(data, 'models');
     this.profiles = path.join(data, 'voice-profiles.json');
@@ -65,16 +66,19 @@ class LocalSpeech {
     this.child=child;
     let reason='';
     const abort=error=>{
+      if(this.child!==child)return;
       for(const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
-      if(this.child===child) this.child=null;
+      this.child=null;
     };
     child.once('error',abort);
     child.once('close',code=>{
+      if(this.child!==child)return;
       abort(new Error(reason || '本地引擎已结束'));
       if(code) this.onEvent({type:'error',message:reason || '本地引擎意外退出，原音仍在保存'});
     });
     readline.createInterface({input:child.stdout}).on('line', line=>{
+      if(this.child!==child)return;
       try {
         const event=JSON.parse(line);
         if(event.type==='identityError'){
@@ -85,6 +89,9 @@ class LocalSpeech {
         if(event.type==='error') reason=event.message;
         const pending=this.pending.get(event.type);
         if(pending){this.pending.delete(event.type);pending.resolve(event);}
+        // The worker sends finished after its transcript and voice profiles are flushed.
+        // Python may still be shutting down when the next take starts.
+        if(event.type==='finished')abort(new Error('本地引擎已结束'));
         this.onEvent(event);
       } catch(error) { reason=error.message; child.kill(); }
     });
@@ -98,10 +105,45 @@ class LocalSpeech {
     return received;
   }
 
+  recover(meetingID, audio, scratch, signal, context=false) {
+    signal?.throwIfAborted();
+    const child = this.launch('recover', [meetingID, audio, scratch, this.separator, ...(context?['--context']:[])]);
+    const stop=()=>child.kill();
+    signal?.addEventListener('abort',stop,{once:true});
+    child.once('close',()=>signal?.removeEventListener('abort',stop));
+    child.stdin.end();
+    return new Promise((resolve,reject)=>{
+      let result, reason;
+      readline.createInterface({input:child.stdout}).on('line',line=>{
+        try {
+          const event = JSON.parse(line);
+          if (event.type === 'overlapResult') result = event;
+          if (event.type === 'error') reason = event.message;
+        } catch { reason = '无法读取本地分轨结果'; }
+      });
+      child.once('error',reject);
+      child.once('close',code=>code===0 && result ? resolve(result) : reject(new Error(reason || '本地分轨复核中断，可从会议操作重试')));
+    });
+  }
+
   name(meeting, source, name, target) {
     const operation=this.identityWrites.then(()=>this.writeIdentity(meeting,source,name,target));
     this.identityWrites=operation.catch(()=>{});
     return operation;
+  }
+
+  compareSpeakers(request) {
+    const child=this.launch('split');
+    child.stdin.end(JSON.stringify(request));
+    return new Promise((resolve,reject)=>{
+      let response;
+      readline.createInterface({input:child.stdout}).on('line',line=>{
+        try{response=JSON.parse(line);}catch{}
+      });
+      child.once('error',reject);
+      child.once('close',code=>code===0 && response?.type==='splitResult'
+        ? resolve(response.rows) : reject(new Error(response?.message || '声纹比对失败，请检查本地语音模型。')));
+    });
   }
 
   async writeIdentity(meeting, source, name, target) {

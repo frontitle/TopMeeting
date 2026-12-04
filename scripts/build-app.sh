@@ -25,7 +25,7 @@ cp LICENSE NOTICE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp packages/documents/macos-bridge.cjs packages/documents/document-services.cjs "$APP/Contents/Resources/DocumentsRuntime/"
 ICONSET="$PWD/.build/TopMeeting.iconset"
 mkdir -p "$ICONSET"
-swift scripts/build-icon.swift "$ICONSET/icon_512x512@2x.png"
+cp apps/windows/src/logo.png "$ICONSET/icon_512x512@2x.png"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$ICONSET/icon_512x512@2x.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
     double=$((size * 2))
@@ -36,7 +36,9 @@ done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/TopMeeting.icns"
 mkdir -p "$APP/Contents/Resources/voice_engine/models"
 cp voice_engine/THIRD_PARTY.md voice_engine/model-checksums.txt "$APP/Contents/Resources/voice_engine/"
-rsync -a --exclude '__pycache__' voice_engine/engine.py "$APP/Contents/Resources/voice_engine/"
+rsync -a --exclude '__pycache__' voice_engine/engine.py voice_engine/overlap_recovery.py voice_engine/speaker_split.py "$APP/Contents/Resources/voice_engine/"
+python3 scripts/fetch-overlap-model.py voice_engine/models/mossformer2_ss_16k.onnx
+cp voice_engine/models/mossformer2_ss_16k.onnx "$APP/Contents/Resources/voice_engine/models/"
 cp voice_engine/models/embedding.onnx "$APP/Contents/Resources/voice_engine/models/"
 mkdir -p "$APP/Contents/Resources/voice_engine/models/sherpa-onnx-pyannote-segmentation-3-0"
 cp voice_engine/models/sherpa-onnx-pyannote-segmentation-3-0/model.onnx voice_engine/models/sherpa-onnx-pyannote-segmentation-3-0/LICENSE "$APP/Contents/Resources/voice_engine/models/sherpa-onnx-pyannote-segmentation-3-0/"
@@ -54,8 +56,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.topmeeting.mac</string>
 <key>CFBundleExecutable</key><string>TopMeeting</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.15.1</string>
-<key>CFBundleVersion</key><string>23</string>
+<key>CFBundleShortVersionString</key><string>0.16.0</string>
+<key>CFBundleVersion</key><string>24</string>
 <key>SUFeedURL</key><string>https://raw.githubusercontent.com/frontitle/TopMeeting/main/docs/updates/macos-ARCH.xml</string>
 <key>SUPublicEDKey</key><string>59Q0D6Qo1KWQKN5dGg+OZDk83WHDlX4p6FGm00oFBbc=</string>
 <key>SUVerifyUpdateBeforeExtraction</key><true/>
