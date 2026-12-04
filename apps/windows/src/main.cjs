@@ -477,10 +477,18 @@ if(primaryInstance) app.whenReady().then(async()=>{
  if(updates && !smoke)setTimeout(()=>updates.status().phase==='idle' && updates.perform('check'),15000).unref();
  if(meetingFile.recovered)startupNotices.push('已从上一份快照恢复会议，原件保存在本机。');
  if(startupNotices.length)win.webContents.send('speech-error',startupNotices.join(' '));
- if(smoke){try{const result=await win.webContents.executeJavaScript(`(async()=>{await window.api.create();const data=await window.api.load();if(data.meetings.length!==1)throw Error('Storage failure');await window.api.edit(data.meetings[0].id,{title:'Synthetic smoke fixture',lines:[{text:'Release check',speaker:'Test'}]});await window.api.trash(data.meetings[0].id,true);await window.api.trash(data.meetings[0].id,false);await window.api.start(data.meetings[0].id,false);await window.api.chunk(new Uint8Array([1,2,3]));await window.api.stop(2);const audio=await window.api.audio(data.meetings[0].id,0);if(audio.length!==3||audio[2]!==3)throw Error('Audio persistence failed');if(!document.querySelector('#record'))throw Error('UI missing');return 'PASS';})()`);await win.webContents.executeJavaScript('reload()');
+ if(smoke){const result=await win.webContents.executeJavaScript(`(async()=>{await window.api.create();const data=await window.api.load();if(data.meetings.length!==1)throw Error('Storage failure');await window.api.edit(data.meetings[0].id,{title:'Synthetic smoke fixture',lines:[{text:'Release check',speaker:'Test'}]});await window.api.trash(data.meetings[0].id,true);await window.api.trash(data.meetings[0].id,false);await window.api.start(data.meetings[0].id,false);await window.api.chunk(new Uint8Array([1,2,3]));await window.api.stop(2);const audio=await window.api.audio(data.meetings[0].id,0);if(audio.length!==3||audio[2]!==3)throw Error('Audio persistence failed');if(!document.querySelector('#record'))throw Error('UI missing');return 'PASS';})()`);await win.webContents.executeJavaScript('reload()');
  if(process.env.TOPMEETING_SMOKE_FIXTURE){
    await require('./packaged-checks.cjs').checkWorkspace(win,speech,root,process.env.TOPMEETING_SMOKE_MODELS);
  }else await require('./packaged-checks.cjs').checkResume(win);
- console.log('WINDOWS_SMOKE_'+result);await fs.writeFile(path.join(os.tmpdir(),'topmeeting-smoke-result.txt'),result);app.exit(0);}catch(e){console.error(e);app.exit(1);}}
-}).catch(error=>{if(!smoke)dialog.showErrorBox('TopMeeting 无法打开资料库',error.message+'\n'+app.getPath('userData'));else console.error(error.message);app.exit(1);});
+ console.log('WINDOWS_SMOKE_'+result);await fs.writeFile(path.join(os.tmpdir(),'topmeeting-smoke-result.txt'),result);app.exit(0);}
+}).catch(async error=>{
+ try{
+   if(smoke){
+     const details=error?.stack || String(error);
+     console.error(details);
+     await fs.writeFile(path.join(os.tmpdir(),'topmeeting-smoke-result.txt'),'FAIL\n'+details);
+   }else dialog.showErrorBox('TopMeeting 无法打开资料库',error.message+'\n'+app.getPath('userData'));
+ }finally{app.exit(1);}
+});
 app.on('window-all-closed',()=>app.quit());

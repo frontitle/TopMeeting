@@ -71,7 +71,7 @@ async function checkWorkspace(win,speech,dataDirectory,installedModels) {
     await $('resumeMeeting').onclick();
     if($('prepare').hidden || microphoneRequests || recorder)throw Error('Model guidance must precede microphone access');
     await $('onlyAudio').onclick();
-    if(!recorder || context || microphoneRequests!==1)throw Error('Audio-only capture failed');
+    if(!recorder || node || microphoneRequests!==1)throw Error('Audio-only capture must record without the speech worklet');
     await new Promise(resolve=>setTimeout(resolve,750));
     await togglePause();await togglePause();await finish();
     if($('docHint').hidden)throw Error('Document suggestion missing after recording');
@@ -108,6 +108,14 @@ async function checkWorkspace(win,speech,dataDirectory,installedModels) {
   });
   const panel=require('electron').BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('/overlay.html'));
   assert.ok(panel?.isAlwaysOnTop(),'Floating listening panel missing');
+  // Exercise the same focus transition as switching away from the main window.
+  win.show();
+  win.focus();
+  win.minimize();
+  for(let i=0;i<50 && (!win.isMinimized() || !panel.isVisible());i++){
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.ok(win.isMinimized() && panel.isVisible(),'Minimizing must reveal the listening panel');
   async function pressPause(expected){
     await panel.webContents.executeJavaScript("document.querySelector('#pause').click()");
     for(let i=0;i<30;i++){
@@ -118,7 +126,11 @@ async function checkWorkspace(win,speech,dataDirectory,installedModels) {
   }
   await pressPause(true);await pressPause(false);
   await panel.webContents.executeJavaScript("document.body.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
-  assert.ok(win.isVisible(),'Double-click did not open the main window');
+  // The overlay sends a one-way IPC message before the native window changes visibility.
+  for(let i=0;i<50 && (win.isMinimized() || !win.isVisible() || panel.isVisible());i++){
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.ok(!win.isMinimized() && win.isVisible(),'Double-click did not open the main window');
   assert.ok(!panel.isVisible(),'Foreground main should own the listening controls');
   await ui(async()=>{await $('pause').onclick();if(!paused)throw Error('Inline pause failed');await $('record').onclick();});
   for(let i=0;i<150 && await win.webContents.executeJavaScript('!!recorder || busy');i++){

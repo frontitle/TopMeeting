@@ -58,9 +58,14 @@ jobs:
           $env:TOPMEETING_SMOKE_INSTALLED = '1'
           $result = Join-Path $env:TEMP 'topmeeting-smoke-result.txt'
           Remove-Item $result -ErrorAction SilentlyContinue
-          $process = Start-Process -FilePath (Join-Path $directory 'TopMeeting.exe') -ArgumentList '--smoke-test' -PassThru
+          $smokeErrors = Join-Path $env:RUNNER_TEMP 'topmeeting-smoke-stderr.log'
+          $process = Start-Process -FilePath (Join-Path $directory 'TopMeeting.exe') -ArgumentList '--smoke-test' -RedirectStandardError $smokeErrors -PassThru
           if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Packaged application timed out' }
-          if ($process.ExitCode -ne 0) { throw "Application exited with $($process.ExitCode)" }
+          if ($process.ExitCode -ne 0) {
+            Get-Content $smokeErrors -Tail 40
+            if (Test-Path $result) { Get-Content $result -Tail 20 }
+            throw "Application exited with $($process.ExitCode)"
+          }
           if (-not (Test-Path $result)) { throw 'No smoke-test receipt' }
           if ((Get-Content $result -Raw) -ne 'PASS') { throw 'Smoke test failed' }
       - name: Hash release assets
